@@ -289,7 +289,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_create_event_nonce
             $prices = array_column($tiers, 'price');
             $min_price = !empty($prices) ? min($prices) : 0;
 
-            $post_status = $is_admin ? 'publish' : 'pending';
+            // SOW Requirement 6: All submitted events strictly require Admin approval before going live
+            $post_status = 'pending';
 
             $new_event_id = wp_insert_post([
                 'post_title'   => $event_title,
@@ -355,7 +356,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_create_event_nonce
                 update_post_meta($new_event_id, '_ep_ticket_tiers', $tiers);
                 update_post_meta($new_event_id, '_ep_min_price', $min_price);
 
-                $flash_msg  = ($post_status === 'publish') ? 'Event created and published live successfully!' : 'Event submitted for Admin Review!';
+                $flash_msg  = 'Event submitted successfully! It is now in Pending status awaiting Admin review and approval before going live.';
                 $flash_type = 'success';
             } else {
                 $flash_msg  = $new_event_id->get_error_message();
@@ -662,6 +663,7 @@ get_header();
     <div class="container">
         <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem;">
             <div>
+                <?php $active_comm_rate = class_exists('EventPass_Commission_Engine') ? EventPass_Commission_Engine::get_platform_commission_rate() : floatval(get_option('ep_default_commission_rate', 5.0)); ?>
                 <span style="color: var(--ep-cyan); font-weight: 700; text-transform: uppercase; font-size: 0.85rem; letter-spacing: 0.5px;">
                     <?php echo $is_admin ? 'Platform Admin Financial Console' : 'Organiser Financial & Event Console'; ?>
                 </span>
@@ -672,7 +674,7 @@ get_header();
                     <?php if ($is_admin) : ?>
                         Administrator View • Platform-Wide Sales, Automated Commissions & Payout Queue
                     <?php else : ?>
-                        Verified Organiser • Automated 7.5% Marketplace Ledger & Domestic Bank Payouts
+                        Verified Organiser • Automated <?php echo esc_html($active_comm_rate); ?>% Marketplace Ledger & Domestic Bank Payouts
                     <?php endif; ?>
                 </p>
             </div>
@@ -712,16 +714,16 @@ get_header();
 
         <!-- Card 2: Platform Commission -->
         <div style="background: #ffffff; border: 1px solid var(--ep-slate-200); border-radius: var(--ep-radius-lg); padding: 1.5rem; box-shadow: var(--ep-shadow-sm);">
-            <span style="font-size: 0.8rem; font-weight: 700; text-transform: uppercase; color: var(--ep-slate-600); display: block;">Platform Fee (7.5%)</span>
+            <span style="font-size: 0.8rem; font-weight: 700; text-transform: uppercase; color: var(--ep-slate-600); display: block;">Platform Fee (<?php echo esc_html($active_comm_rate); ?>%)</span>
             <span style="font-size: 1.85rem; font-weight: 800; color: #64748B; display: block; margin: 0.25rem 0;">N$ <?php echo number_format($platform_commission, 2); ?></span>
-            <span style="font-size: 0.8rem; color: #64748B;">Automated SOW commission</span>
+            <span style="font-size: 0.8rem; color: #64748B;">Automated <?php echo esc_html($active_comm_rate); ?>% commission per ticket sold</span>
         </div>
 
         <!-- Card 3: Net Earnings -->
         <div style="background: #ffffff; border: 1px solid var(--ep-slate-200); border-radius: var(--ep-radius-lg); padding: 1.5rem; box-shadow: var(--ep-shadow-sm);">
             <span style="font-size: 0.8rem; font-weight: 700; text-transform: uppercase; color: var(--ep-slate-600); display: block;">Net Organiser Revenue</span>
             <span style="font-size: 1.85rem; font-weight: 800; color: var(--ep-navy); display: block; margin: 0.25rem 0;">N$ <?php echo number_format($net_earnings, 2); ?></span>
-            <span style="font-size: 0.8rem; color: var(--ep-teal-dark); font-weight: 600;">92.5% net proceeds</span>
+            <span style="font-size: 0.8rem; color: var(--ep-teal-dark); font-weight: 600;"><?php echo esc_html(100 - $active_comm_rate); ?>% net proceeds</span>
         </div>
 
         <!-- Card 4: Available Payout Balance -->
@@ -1088,10 +1090,21 @@ get_header();
     <div style="background: #ffffff; border-radius: 20px; max-width: 720px; width: 100%; max-height: 90vh; overflow-y: auto; padding: 2.5rem; box-shadow: 0 25px 50px rgba(0,0,0,0.3); position: relative;">
         <button type="button" onclick="document.getElementById('epEventCreateModal').style.display='none';" style="position: absolute; top: 1.5rem; right: 1.5rem; background: #F1F5F9; border: none; width: 36px; height: 36px; border-radius: 50%; font-size: 1.25rem; font-weight: 700; cursor: pointer; color: #475569; display: flex; align-items: center; justify-content: center;">&times;</button>
 
-        <div style="margin-bottom: 2rem;">
+        <div style="margin-bottom: 1.5rem;">
             <span style="color: var(--ep-teal-dark); font-weight: 800; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.5px;">SOW Event Creator</span>
             <h2 style="font-size: 1.8rem; font-weight: 900; color: var(--ep-navy); margin: 0.25rem 0;">Submit New Event for Approval</h2>
-            <p style="color: var(--ep-slate-600); font-size: 0.95rem; margin: 0;">Configure your event details. Categories are loaded dynamically from the live database.</p>
+            <p style="color: var(--ep-slate-600); font-size: 0.95rem; margin: 0;">Configure your event details. All submitted events require Administrator approval before going live.</p>
+        </div>
+
+        <!-- SOW Requirement 5: Free Event Listing Guarantee Banner -->
+        <div style="margin-bottom: 1.5rem; background: #ECFDF5; border: 1px solid #A7F3D0; border-radius: 12px; padding: 0.85rem 1.15rem; display: flex; align-items: center; gap: 0.75rem;">
+            <span style="font-size: 1.4rem;">🎉</span>
+            <div>
+                <strong style="color: #065F46; font-size: 0.9rem; display: block;">100% Free Event Listing — Zero Upfront Fees</strong>
+                <span style="color: #047857; font-size: 0.78rem; display: block; margin-top: 0.15rem;">
+                    Submitting and listing your event on EventPass Namibia is completely free. A low platform commission of <?php echo esc_html($active_comm_rate); ?>% applies only when tickets are successfully sold.
+                </span>
+            </div>
         </div>
 
         <form id="epCreateEventForm" action="<?php echo esc_url(home_url('/organiser-dashboard')); ?>" method="POST" enctype="multipart/form-data">
@@ -1265,7 +1278,7 @@ get_header();
                 <div style="display: flex; gap: 1rem; justify-content: flex-end; margin-top: 1rem;">
                     <button type="button" onclick="document.getElementById('epEventCreateModal').style.display='none';" class="ep-btn ep-btn-outline" style="border-color: var(--ep-slate-200);">Cancel</button>
                     <button type="submit" class="ep-btn ep-btn-primary">
-                        <?php echo $is_admin ? 'Publish Event Live &rarr;' : 'Submit for Admin Approval &rarr;'; ?>
+                        Submit for Admin Approval &rarr;
                     </button>
                 </div>
             </div>

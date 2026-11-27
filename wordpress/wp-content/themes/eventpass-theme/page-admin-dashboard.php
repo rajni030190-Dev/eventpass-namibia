@@ -245,15 +245,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_admin_nonce'])) {
             }
         }
 
-        // H. Update Platform Commission Rate (SOW Section 10)
+        // H. Update Platform Commission Rate (SOW Section 10 & Client Commission Engine)
         elseif ($admin_action === 'update_commission_rate') {
-            $new_rate = floatval($_POST['default_commission_rate'] ?? 7.5);
+            $new_rate = floatval($_POST['default_commission_rate'] ?? 5.0);
             if ($new_rate < 0 || $new_rate > 50) {
                 $action_msg  = 'Commission rate must be between 0% and 50%.';
                 $action_type = 'error';
             } else {
+                $old_rate = floatval(get_option('ep_default_commission_rate', 5.0));
                 update_option('ep_default_commission_rate', round($new_rate, 2));
-                $action_msg  = sprintf('Platform commission rate updated to %.2f%%.', $new_rate);
+
+                // SOW Requirement 4: Preserve historical commission rates and change records
+                $history = get_option('ep_commission_rate_history', []);
+                if (!is_array($history)) $history = [];
+                $history[] = [
+                    'date'     => current_time('mysql'),
+                    'old_rate' => $old_rate,
+                    'new_rate' => round($new_rate, 2),
+                    'admin'    => $current_user->display_name ?: $current_user->user_login,
+                    'note'     => sanitize_text_field($_POST['rate_change_note'] ?? 'Admin adjustment')
+                ];
+                update_option('ep_commission_rate_history', $history);
+
+                $action_msg  = sprintf('Platform commission rate updated from %.2f%% to %.2f%%. Historical order records are preserved.', $old_rate, $new_rate);
                 $action_type = 'success';
             }
         }
@@ -329,7 +343,7 @@ $all_orders = get_posts([
 foreach ($all_orders as $ord) {
     $ord_total = floatval(get_post_meta($ord->ID, '_ep_order_total', true));
     
-    // Accurate commission aggregation (checks _ep_order_commission_amount first)
+    // Accurate commission aggregation (checks _ep_order_commission_amount first to preserve historical rate)
     $comm_amount = get_post_meta($ord->ID, '_ep_order_commission_amount', true);
     if ($comm_amount !== '' && is_numeric($comm_amount)) {
         $comm = floatval($comm_amount);
@@ -338,7 +352,9 @@ foreach ($all_orders as $ord) {
         if ($legacy_comm !== '' && is_numeric($legacy_comm)) {
             $comm = floatval($legacy_comm);
         } else {
-            $comm = round($ord_total * 0.075, 2);
+            $saved_rate = get_post_meta($ord->ID, '_ep_order_commission_rate', true);
+            $rate = ($saved_rate !== '' && is_numeric($saved_rate)) ? floatval($saved_rate) : 5.0;
+            $comm = round($ord_total * ($rate / 100), 2);
         }
     }
 
@@ -929,21 +945,73 @@ get_header();
             <!-- Commission Rate Card -->
             <div style="background: #fff; border: 1px solid var(--ep-slate-200); border-radius: 16px; overflow: hidden; box-shadow: var(--ep-shadow-sm);">
                 <div style="padding: 1.25rem 1.75rem; background: var(--ep-navy); color: #fff;">
-                    <h2 style="font-size: 1.15rem; font-weight: 800; margin: 0 0 0.2rem 0;">Commission Configuration</h2>
-                    <p style="color: #94A3B8; font-size: 0.82rem; margin: 0;">Configure default platform fee percentage (SOW Section 10).</p>
+                    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
+                        <h2 style="font-size: 1.15rem; font-weight: 800; margin: 0;">Platform Commission Engine</h2>
+                        <span style="background: rgba(16,185,129,0.2); color: #34D399; font-size: 0.75rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; border: 1px solid rgba(52,211,153,0.3);">
+                            Default: 5% per Ticket Sold
+                        </span>
+                    </div>
+                    <p style="color: #94A3B8; font-size: 0.82rem; margin: 0.25rem 0 0 0;">Adjust platform fee percentage dynamically while preserving past transaction records.</p>
                 </div>
                 <div style="padding: 1.5rem 1.75rem;">
-                    <?php $curr_comm_rate = floatval(get_option('ep_default_commission_rate', 7.5)); ?>
+                    <?php 
+                    $curr_comm_rate = floatval(get_option('ep_default_commission_rate', 5.0)); 
+                    $comm_history   = get_option('ep_commission_rate_history', []);
+                    ?>
                     <form method="POST" action="">
                         <?php wp_nonce_field('ep_admin_action', 'ep_admin_nonce'); ?>
                         <input type="hidden" name="ep_admin_action" value="update_commission_rate">
-                        <label style="display: block; font-size: 0.84rem; font-weight: 700; color: var(--ep-navy); margin-bottom: 0.4rem;">Default Platform Commission (%)</label>
-                        <div style="display: flex; gap: 0.75rem; align-items: center;">
-                            <input type="number" step="0.1" min="0" max="50" name="default_commission_rate" value="<?php echo esc_attr($curr_comm_rate); ?>" required style="flex: 1; padding: 0.65rem 0.9rem; border: 1px solid var(--ep-slate-200); border-radius: 8px; font-size: 1rem; font-weight: 700;">
-                            <button type="submit" class="ep-btn ep-btn-primary ep-btn-sm">Update Rate</button>
+                        
+                        <div style="margin-bottom: 0.75rem;">
+                            <label style="display: block; font-size: 0.84rem; font-weight: 700; color: var(--ep-navy); margin-bottom: 0.4rem;">Platform Commission Rate (%) *</label>
+                            <div style="display: flex; gap: 0.75rem; align-items: center;">
+                                <input type="number" step="0.1" min="0" max="50" name="default_commission_rate" value="<?php echo esc_attr($curr_comm_rate); ?>" required style="flex: 1; padding: 0.65rem 0.9rem; border: 1px solid var(--ep-slate-200); border-radius: 8px; font-size: 1.1rem; font-weight: 800; color: var(--ep-navy);">
+                                <button type="submit" class="ep-btn ep-btn-primary ep-btn-sm" style="white-space: nowrap;">Save Rate &rarr;</button>
+                            </div>
                         </div>
-                        <small style="display: block; margin-top: 0.6rem; color: #64748B; font-size: 0.78rem;">Applied automatically to all new ticket orders and organiser payout ledgers.</small>
+
+                        <div style="margin-bottom: 0.75rem;">
+                            <label style="display: block; font-size: 0.78rem; font-weight: 600; color: #64748B; margin-bottom: 0.25rem;">Rate Adjustment Note (Audit Trail)</label>
+                            <input type="text" name="rate_change_note" placeholder="e.g. Standard 5% per client agreement" style="width: 100%; padding: 0.5rem 0.75rem; border: 1px solid var(--ep-slate-200); border-radius: 6px; font-size: 0.82rem;">
+                        </div>
+
+                        <div style="background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 8px; padding: 0.75rem; font-size: 0.78rem; color: #475569; line-height: 1.5;">
+                            🔒 <strong>Historical Preservation Guarantee:</strong> Updating this rate immediately applies to all future ticket sales. All existing completed orders, customer receipts, and historical organiser payouts permanently retain their original stamped commission rates.
+                        </div>
                     </form>
+
+                    <!-- Historical Rate Audit Trail -->
+                    <?php if (!empty($comm_history)) : ?>
+                        <div style="margin-top: 1.25rem; padding-top: 1rem; border-top: 1px dashed var(--ep-slate-200);">
+                            <span style="font-size: 0.75rem; font-weight: 700; text-transform: uppercase; color: #64748B; display: block; margin-bottom: 0.5rem;">
+                                📜 Rate Change Audit Trail (Preserved History)
+                            </span>
+                            <div style="max-height: 140px; overflow-y: auto; border: 1px solid #E2E8F0; border-radius: 6px;">
+                                <table style="width: 100%; border-collapse: collapse; font-size: 0.75rem;">
+                                    <thead>
+                                        <tr style="background: #F1F5F9; color: #475569; text-align: left;">
+                                            <th style="padding: 4px 8px;">Date</th>
+                                            <th style="padding: 4px 8px;">Rate Change</th>
+                                            <th style="padding: 4px 8px;">Admin</th>
+                                            <th style="padding: 4px 8px;">Note</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <?php foreach (array_reverse(array_slice($comm_history, -5)) as $h) : ?>
+                                            <tr style="border-bottom: 1px solid #F1F5F9;">
+                                                <td style="padding: 4px 8px; color: #64748B;"><?php echo esc_html(substr($h['date'], 0, 10)); ?></td>
+                                                <td style="padding: 4px 8px; font-weight: 700; color: var(--ep-teal-dark);">
+                                                    <?php echo esc_html($h['old_rate']); ?>% &rarr; <?php echo esc_html($h['new_rate']); ?>%
+                                                </td>
+                                                <td style="padding: 4px 8px;"><?php echo esc_html($h['admin']); ?></td>
+                                                <td style="padding: 4px 8px; color: #64748B;"><?php echo esc_html($h['note'] ?? '—'); ?></td>
+                                            </tr>
+                                        <?php endforeach; ?>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    <?php endif; ?>
                 </div>
             </div>
 

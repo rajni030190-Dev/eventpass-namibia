@@ -581,7 +581,11 @@ $db_categories = function_exists('eventpass_get_event_categories') ? eventpass_g
                     </li>
                     <li style="display: flex; align-items: flex-start; gap: 0.75rem; color: #E2E8F0; font-size: 0.95rem;">
                         <svg style="flex-shrink: 0; color: var(--ep-teal); margin-top: 0.2rem;" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"></polyline></svg>
-                        <span>Track sales revenue, platform commission deductions and settlement payouts.</span>
+                        <span>Track sales revenue, 5% platform commission deductions and domestic bank settlement payouts.</span>
+                    </li>
+                    <li style="display: flex; align-items: flex-start; gap: 0.75rem; color: #E2E8F0; font-size: 0.95rem;">
+                        <svg style="flex-shrink: 0; color: var(--ep-teal); margin-top: 0.2rem;" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                        <span><strong>100% Free Event Listing:</strong> Zero upfront or subscription fees. Low 5% commission applies only on sold tickets.</span>
                     </li>
                 </ul>
             </div>

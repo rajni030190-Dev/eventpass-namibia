@@ -189,8 +189,8 @@ function eventpass_create_order($args) {
     $vat_amount = round($subtotal * ($vat_rate / (1 + $vat_rate)), 2);
     $total_amount = $subtotal;
 
-    // Commission Engine
-    $comm_rate = class_exists('EventPass_Commission_Engine') ? EventPass_Commission_Engine::get_platform_commission_rate($event_id) : 7.5;
+    // Commission Engine (Default 5% per client requirements)
+    $comm_rate = class_exists('EventPass_Commission_Engine') ? EventPass_Commission_Engine::get_platform_commission_rate($event_id) : 5.0;
     $comm_amount = round($subtotal * ($comm_rate / 100), 2);
     $net_payout = $subtotal - $comm_amount;
 
@@ -276,6 +276,18 @@ function eventpass_complete_order($order_id, $payment_method = 'finatic', $gatew
     update_post_meta($order_id, '_ep_order_payment_method', $payment_method);
     update_post_meta($order_id, '_ep_order_txn_id', $txn_id);
     update_post_meta($order_id, '_ep_order_paid_at', current_time('mysql'));
+
+    // Calculate & preserve commission stamped on every successful ticket sale
+    $existing_comm = get_post_meta($order_id, '_ep_order_commission_amount', true);
+    if ($existing_comm === '' || !is_numeric($existing_comm)) {
+        $order_subtotal = floatval(get_post_meta($order_id, '_ep_order_subtotal', true) ?: get_post_meta($order_id, '_ep_order_total', true));
+        $comm_rate = class_exists('EventPass_Commission_Engine') ? EventPass_Commission_Engine::get_platform_commission_rate($event_id) : 5.0;
+        $comm_amount = round($order_subtotal * ($comm_rate / 100), 2);
+        $net_payout = $order_subtotal - $comm_amount;
+        update_post_meta($order_id, '_ep_order_commission_rate', $comm_rate);
+        update_post_meta($order_id, '_ep_order_commission_amount', $comm_amount);
+        update_post_meta($order_id, '_ep_order_net_payout', $net_payout);
+    }
 
     // Issue authentic digital passes
     $issued_tickets = [];

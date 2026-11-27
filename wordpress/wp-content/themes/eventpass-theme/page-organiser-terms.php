@@ -39,9 +39,9 @@ get_header();
             Organisers define ticket tiers (e.g. General Admission, Early Bird, VIP), prices in Namibian Dollars (NAD), and total seat/entry quotas. Organisers may not oversell event capacity or invalidate legitimately purchased passes without cause.
         </p>
 
-        <h3 style="font-size: 1.25rem; font-weight: 700; color: var(--ep-navy); margin: 1.5rem 0 0.5rem;">4. Platform Commission and Processing Fees</h3>
+        <h3 style="font-size: 1.25rem; font-weight: 700; color: var(--ep-navy); margin: 1.5rem 0 0.5rem;">4. Free Event Listing & Platform Commission</h3>
         <p style="color: var(--ep-slate-600); margin-bottom: 1.25rem;">
-            EventPass retains an agreed platform commission per ticket sold, plus applicable third-party payment gateway transaction costs. The exact commission structure is displayed on the organiser's financial statements.
+            Event creation and listing on EventPass Namibia is completely free of charge. No upfront listing fees, subscription charges, or recurring costs apply. A standard platform commission of 5% (or as dynamically configured by platform administration) applies exclusively to tickets successfully sold through the platform. Historical sales and completed order ledgers retain their original stamped commission rates without retroactive modification.
         </p>
 
         <h3 style="font-size: 1.25rem; font-weight: 700; color: var(--ep-navy); margin: 1.5rem 0 0.5rem;">5. Settlement and Organiser Payouts</h3>

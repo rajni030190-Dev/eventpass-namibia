@@ -110,14 +110,14 @@ add_action('manage_ep_payout_posts_custom_column', 'eventpass_ep_payout_custom_c
 class EventPass_Commission_Engine {
 
     /**
-     * Get platform commission percentage (Default 7.5% per SOW)
+     * Get platform commission percentage (Default 5.0% per client requirements)
      */
     public static function get_platform_commission_rate($event_id = null) {
         $custom_rate = $event_id ? get_post_meta($event_id, '_ep_custom_commission_rate', true) : null;
         if ($custom_rate !== '' && is_numeric($custom_rate)) {
             return floatval($custom_rate);
         }
-        return floatval(get_option('ep_default_commission_rate', 7.5));
+        return floatval(get_option('ep_default_commission_rate', 5.0));
     }
 
     /**
@@ -222,7 +222,12 @@ class EventPass_Payout_Engine {
             $comm  = floatval(get_post_meta($ord->ID, '_ep_order_commission_amount', true));
             $net   = floatval(get_post_meta($ord->ID, '_ep_order_net_payout', true));
             if ($comm <= 0 && $total > 0) {
-                $comm = round($total * 0.075, 2);
+                // SOW: Preserve historical commission rate stamped on order record
+                $ord_rate = get_post_meta($ord->ID, '_ep_order_commission_rate', true);
+                $rate = ($ord_rate !== '' && is_numeric($ord_rate))
+                    ? floatval($ord_rate)
+                    : EventPass_Commission_Engine::get_platform_commission_rate(get_post_meta($ord->ID, '_ep_order_event_id', true));
+                $comm = round($total * ($rate / 100), 2);
                 $net  = $total - $comm;
             }
 
@@ -243,12 +248,13 @@ class EventPass_Payout_Engine {
             foreach ($event_ids as $eid) {
                 $tiers = get_post_meta($eid, '_ep_ticket_tiers', true);
                 if (is_array($tiers)) {
+                    $tier_rate = EventPass_Commission_Engine::get_platform_commission_rate($eid);
                     foreach ($tiers as $tr) {
                         $sold = intval($tr['sold_quantity'] ?? 0);
                         $price = floatval($tr['price'] ?? 0);
                         if ($sold > 0) {
                             $line = $sold * $price;
-                            $c = round($line * 0.075, 2);
+                            $c = round($line * ($tier_rate / 100), 2);
                             $gross_sales += $line;
                             $total_commission += $c;
                             $net_earnings += ($line - $c);
