@@ -214,52 +214,64 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_create_event_nonce
             $flash_msg  = 'Please complete all required event fields (Title, Category, Venue, Date).';
             $flash_type = 'error';
         } else {
-            // Build structured ticket tiers
+            // Build structured ticket tiers (Dynamic SOW categories: General, Early Bird, VIP, VVIP, Student, Group, Complimentary)
             $tiers = [];
+            if (!empty($_POST['tiers']) && is_array($_POST['tiers'])) {
+                foreach ($_POST['tiers'] as $idx => $t_data) {
+                    $name  = sanitize_text_field($t_data['name'] ?? '');
+                    $qty   = intval($t_data['qty'] ?? 0);
+                    $price = floatval($t_data['price'] ?? 0);
+                    $desc  = sanitize_text_field($t_data['desc'] ?? '');
+                    if (empty($name) || $qty <= 0) continue;
 
-            // Tier 1: General Admission
-            $gen_price = floatval($_POST['tier_gen_price'] ?? 150);
-            $gen_qty   = intval($_POST['tier_gen_qty'] ?? 100);
-            if ($gen_qty > 0) {
-                $tiers['general'] = [
-                    'id'                 => 'general',
-                    'name'               => sanitize_text_field($_POST['tier_gen_name'] ?? 'General Admission'),
-                    'price'              => $gen_price,
-                    'total_quantity'     => $gen_qty,
-                    'available_quantity' => $gen_qty,
-                    'sold_quantity'      => 0,
-                    'desc'               => 'Standard entrance access and open stage viewing area.'
-                ];
+                    $t_id = sanitize_key($t_data['id'] ?? '');
+                    if (empty($t_id)) {
+                        $t_id = sanitize_title($name);
+                    }
+                    if (empty($t_id) || isset($tiers[$t_id])) {
+                        $t_id = sanitize_title($name) . '_' . ($idx + 1);
+                    }
+
+                    $tiers[$t_id] = [
+                        'id'                 => $t_id,
+                        'name'               => $name,
+                        'price'              => max(0, $price),
+                        'total_quantity'     => $qty,
+                        'available_quantity' => $qty,
+                        'sold_quantity'      => 0,
+                        'desc'               => $desc ?: 'Event entrance and pass.'
+                    ];
+                }
             }
 
-            // Tier 2: VIP Golden Circle
-            $vip_qty = intval($_POST['tier_vip_qty'] ?? 0);
-            if ($vip_qty > 0) {
-                $vip_price = floatval($_POST['tier_vip_price'] ?? 450);
-                $tiers['vip'] = [
-                    'id'                 => 'vip',
-                    'name'               => sanitize_text_field($_POST['tier_vip_name'] ?? 'VIP Golden Circle'),
-                    'price'              => $vip_price,
-                    'total_quantity'     => $vip_qty,
-                    'available_quantity' => $vip_qty,
-                    'sold_quantity'      => 0,
-                    'desc'               => 'Front-of-stage golden circle, fast-track entrance and VIP bar.'
-                ];
-            }
-
-            // Tier 3: Early Bird
-            $early_qty = intval($_POST['tier_early_qty'] ?? 0);
-            if ($early_qty > 0) {
-                $early_price = floatval($_POST['tier_early_price'] ?? 100);
-                $tiers['early_bird'] = [
-                    'id'                 => 'early_bird',
-                    'name'               => sanitize_text_field($_POST['tier_early_name'] ?? 'Early Bird Pass'),
-                    'price'              => $early_price,
-                    'total_quantity'     => $early_qty,
-                    'available_quantity' => $early_qty,
-                    'sold_quantity'      => 0,
-                    'desc'               => 'Discounted entrance pass. Limited quota until sold out.'
-                ];
+            // Fallback for legacy static fields
+            if (empty($tiers)) {
+                $gen_price = floatval($_POST['tier_gen_price'] ?? 150);
+                $gen_qty   = intval($_POST['tier_gen_qty'] ?? 100);
+                if ($gen_qty > 0) {
+                    $tiers['general'] = [
+                        'id'                 => 'general',
+                        'name'               => sanitize_text_field($_POST['tier_gen_name'] ?? 'General Admission'),
+                        'price'              => $gen_price,
+                        'total_quantity'     => $gen_qty,
+                        'available_quantity' => $gen_qty,
+                        'sold_quantity'      => 0,
+                        'desc'               => 'Standard entrance access and open stage viewing area.'
+                    ];
+                }
+                $vip_qty = intval($_POST['tier_vip_qty'] ?? 0);
+                if ($vip_qty > 0) {
+                    $vip_price = floatval($_POST['tier_vip_price'] ?? 450);
+                    $tiers['vip'] = [
+                        'id'                 => 'vip',
+                        'name'               => sanitize_text_field($_POST['tier_vip_name'] ?? 'VIP Golden Circle'),
+                        'price'              => $vip_price,
+                        'total_quantity'     => $vip_qty,
+                        'available_quantity' => $vip_qty,
+                        'sold_quantity'      => 0,
+                        'desc'               => 'Front-of-stage golden circle, fast-track entrance and VIP bar.'
+                    ];
+                }
             }
 
             if (empty($tiers)) {
@@ -477,66 +489,104 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_edit_event_nonce']
             }
 
             $tiers = [];
+            if (!empty($_POST['tiers']) && is_array($_POST['tiers'])) {
+                foreach ($_POST['tiers'] as $idx => $t_data) {
+                    $name  = sanitize_text_field($t_data['name'] ?? '');
+                    $qty   = intval($t_data['qty'] ?? 0);
+                    $price = floatval($t_data['price'] ?? 0);
+                    $desc  = sanitize_text_field($t_data['desc'] ?? '');
+                    $t_id  = sanitize_key($t_data['id'] ?? '');
 
-            // Tier 1: General Admission
-            $gen_price = floatval($_POST['edit_tier_gen_price'] ?? 150);
-            $gen_qty   = intval($_POST['edit_tier_gen_qty'] ?? 100);
-            $gen_sold  = intval($existing_tiers['general']['sold_quantity'] ?? 0);
-            if ($gen_qty < $gen_sold) {
-                $gen_qty = $gen_sold;
-            }
-            $tiers['general'] = [
-                'id'                 => 'general',
-                'name'               => sanitize_text_field($_POST['edit_tier_gen_name'] ?? 'General Admission'),
-                'price'              => $gen_price,
-                'total_quantity'     => $gen_qty,
-                'available_quantity' => max(0, $gen_qty - $gen_sold),
-                'sold_quantity'      => $gen_sold,
-                'desc'               => $existing_tiers['general']['desc'] ?? 'Standard entrance access and open stage viewing area.'
-            ];
+                    if (empty($name) && empty($t_id)) continue;
+                    if (empty($t_id)) {
+                        $t_id = sanitize_title($name);
+                    }
+                    if (empty($t_id) || isset($tiers[$t_id])) {
+                        $t_id = sanitize_title($name) . '_' . ($idx + 1);
+                    }
 
-            // Tier 2: VIP Golden Circle
-            $vip_qty  = intval($_POST['edit_tier_vip_qty'] ?? 0);
-            $vip_sold = intval($existing_tiers['vip']['sold_quantity'] ?? 0);
-            if ($vip_qty > 0 || $vip_sold > 0) {
-                if ($vip_qty < $vip_sold) {
-                    $vip_qty = $vip_sold;
+                    $sold = intval($existing_tiers[$t_id]['sold_quantity'] ?? 0);
+                    if ($qty < $sold) {
+                        $qty = $sold;
+                    }
+
+                    $tiers[$t_id] = [
+                        'id'                 => $t_id,
+                        'name'               => $name ?: ($existing_tiers[$t_id]['name'] ?? 'Pass'),
+                        'price'              => max(0, $price),
+                        'total_quantity'     => $qty,
+                        'available_quantity' => max(0, $qty - $sold),
+                        'sold_quantity'      => $sold,
+                        'desc'               => $desc ?: ($existing_tiers[$t_id]['desc'] ?? 'Event pass.')
+                    ];
                 }
-                $vip_price = floatval($_POST['edit_tier_vip_price'] ?? 450);
-                $tiers['vip'] = [
-                    'id'                 => 'vip',
-                    'name'               => sanitize_text_field($_POST['edit_tier_vip_name'] ?? 'VIP Golden Circle'),
-                    'price'              => $vip_price,
-                    'total_quantity'     => $vip_qty,
-                    'available_quantity' => max(0, $vip_qty - $vip_sold),
-                    'sold_quantity'      => $vip_sold,
-                    'desc'               => $existing_tiers['vip']['desc'] ?? 'Front-of-stage golden circle, fast-track entrance and VIP bar.'
-                ];
-            }
 
-            // Tier 3: Early Bird
-            $early_qty  = intval($_POST['edit_tier_early_qty'] ?? 0);
-            $early_sold = intval($existing_tiers['early_bird']['sold_quantity'] ?? 0);
-            if ($early_qty > 0 || $early_sold > 0) {
-                if ($early_qty < $early_sold) {
-                    $early_qty = $early_sold;
+                // SOW 6.3 Anti-Loss: Preserve any tier that was removed from form IF it already has sold tickets > 0
+                foreach ($existing_tiers as $old_key => $old_tier) {
+                    $old_sold = intval($old_tier['sold_quantity'] ?? 0);
+                    if ($old_sold > 0 && !isset($tiers[$old_key])) {
+                        $tiers[$old_key] = $old_tier;
+                    }
                 }
-                $early_price = floatval($_POST['edit_tier_early_price'] ?? 100);
-                $tiers['early_bird'] = [
-                    'id'                 => 'early_bird',
-                    'name'               => sanitize_text_field($_POST['edit_tier_early_name'] ?? 'Early Bird Pass'),
-                    'price'              => $early_price,
-                    'total_quantity'     => $early_qty,
-                    'available_quantity' => max(0, $early_qty - $early_sold),
-                    'sold_quantity'      => $early_sold,
-                    'desc'               => $existing_tiers['early_bird']['desc'] ?? 'Discounted entrance pass. Limited quota until sold out.'
+            } else {
+                // Fallback for legacy static inputs
+                $gen_price = floatval($_POST['edit_tier_gen_price'] ?? 150);
+                $gen_qty   = intval($_POST['edit_tier_gen_qty'] ?? 100);
+                $gen_sold  = intval($existing_tiers['general']['sold_quantity'] ?? 0);
+                if ($gen_qty < $gen_sold) {
+                    $gen_qty = $gen_sold;
+                }
+                $tiers['general'] = [
+                    'id'                 => 'general',
+                    'name'               => sanitize_text_field($_POST['edit_tier_gen_name'] ?? 'General Admission'),
+                    'price'              => $gen_price,
+                    'total_quantity'     => $gen_qty,
+                    'available_quantity' => max(0, $gen_qty - $gen_sold),
+                    'sold_quantity'      => $gen_sold,
+                    'desc'               => $existing_tiers['general']['desc'] ?? 'Standard entrance access and open stage viewing area.'
                 ];
-            }
 
-            // Preserve any other custom tier keys from existing_tiers
-            foreach ($existing_tiers as $k => $old_t) {
-                if (!in_array($k, ['general', 'vip', 'early_bird']) && !isset($tiers[$k])) {
-                    $tiers[$k] = $old_t;
+                $vip_qty  = intval($_POST['edit_tier_vip_qty'] ?? 0);
+                $vip_sold = intval($existing_tiers['vip']['sold_quantity'] ?? 0);
+                if ($vip_qty > 0 || $vip_sold > 0) {
+                    if ($vip_qty < $vip_sold) {
+                        $vip_qty = $vip_sold;
+                    }
+                    $vip_price = floatval($_POST['edit_tier_vip_price'] ?? 450);
+                    $tiers['vip'] = [
+                        'id'                 => 'vip',
+                        'name'               => sanitize_text_field($_POST['edit_tier_vip_name'] ?? 'VIP Golden Circle'),
+                        'price'              => $vip_price,
+                        'total_quantity'     => $vip_qty,
+                        'available_quantity' => max(0, $vip_qty - $vip_sold),
+                        'sold_quantity'      => $vip_sold,
+                        'desc'               => $existing_tiers['vip']['desc'] ?? 'Front-of-stage golden circle, fast-track entrance and VIP bar.'
+                    ];
+                }
+
+                $early_qty  = intval($_POST['edit_tier_early_qty'] ?? 0);
+                $early_sold = intval($existing_tiers['early_bird']['sold_quantity'] ?? 0);
+                if ($early_qty > 0 || $early_sold > 0) {
+                    if ($early_qty < $early_sold) {
+                        $early_qty = $early_sold;
+                    }
+                    $early_price = floatval($_POST['edit_tier_early_price'] ?? 100);
+                    $tiers['early_bird'] = [
+                        'id'                 => 'early_bird',
+                        'name'               => sanitize_text_field($_POST['edit_tier_early_name'] ?? 'Early Bird Pass'),
+                        'price'              => $early_price,
+                        'total_quantity'     => $early_qty,
+                        'available_quantity' => max(0, $early_qty - $early_sold),
+                        'sold_quantity'      => $early_sold,
+                        'desc'               => $existing_tiers['early_bird']['desc'] ?? 'Discounted entrance pass. Limited quota until sold out.'
+                    ];
+                }
+
+                // Preserve any other custom tier keys from existing_tiers
+                foreach ($existing_tiers as $k => $old_t) {
+                    if (!in_array($k, ['general', 'vip', 'early_bird']) && !isset($tiers[$k])) {
+                        $tiers[$k] = $old_t;
+                    }
                 }
             }
 
@@ -809,6 +859,7 @@ get_header();
                                         'gallery'     => $ev_gallery_str,
                                         'desc'        => $ev_desc,
                                         'nonce'       => wp_create_nonce('ep_edit_event_action_' . $ev_id),
+                                        'tiers'       => $ev_tiers,
                                         'gen_price'   => $gen_tier['price'] ?? 150,
                                         'gen_qty'     => $gen_tier['total_quantity'] ?? 100,
                                         'gen_sold'    => $gen_tier['sold_quantity'] ?? 0,
@@ -1180,25 +1231,33 @@ get_header();
                     </div>
                 </div>
 
-                <!-- Structured Ticket Tiers -->
+                <!-- SOW 6.1: Dynamic Ticket Tier & Category Manager (Add & Delete) -->
                 <div style="background: var(--ep-slate-50); border: 1px solid var(--ep-slate-200); border-radius: 12px; padding: 1.25rem;">
-                    <strong style="color: var(--ep-navy); font-size: 0.9rem; display: block; margin-bottom: 0.5rem;">Ticket Tier Inventory Configuration</strong>
-                    
-                    <div style="margin-bottom: 0.75rem;">
-                        <span style="font-size: 0.75rem; font-weight: 700; text-transform: uppercase; color: var(--ep-teal-dark);">Tier 1: General Admission</span>
-                        <div style="display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 0.5rem; margin-top: 0.25rem;">
-                            <input type="text" name="tier_gen_name" value="General Admission" style="padding: 0.65rem 0.85rem; border: 1px solid var(--ep-slate-200); border-radius: 8px; font-size: 0.85rem;">
-                            <input type="number" name="tier_gen_price" placeholder="Price (N$)" value="200" style="padding: 0.65rem 0.85rem; border: 1px solid var(--ep-slate-200); border-radius: 8px; font-size: 0.85rem;">
-                            <input type="number" name="tier_gen_qty" placeholder="Cap Qty" value="500" style="padding: 0.65rem 0.85rem; border: 1px solid var(--ep-slate-200); border-radius: 8px; font-size: 0.85rem;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem; flex-wrap: wrap; gap: 0.5rem;">
+                        <div>
+                            <span style="font-size: 0.75rem; font-weight: 800; text-transform: uppercase; color: var(--ep-teal-dark); letter-spacing: 0.5px;">SOW 6.1 Ticket Categories</span>
+                            <strong style="color: var(--ep-navy); font-size: 0.95rem; display: block;">Ticket Inventory & Pricing Quotas</strong>
                         </div>
+                        <span style="font-size: 0.75rem; color: #64748B;">Add, customize, or delete categories as needed</span>
                     </div>
 
-                    <div>
-                        <span style="font-size: 0.75rem; font-weight: 700; text-transform: uppercase; color: var(--ep-navy);">Tier 2: VIP Golden Circle (Optional)</span>
-                        <div style="display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 0.5rem; margin-top: 0.25rem;">
-                            <input type="text" name="tier_vip_name" value="VIP Golden Circle" style="padding: 0.65rem 0.85rem; border: 1px solid var(--ep-slate-200); border-radius: 8px; font-size: 0.85rem;">
-                            <input type="number" name="tier_vip_price" placeholder="Price (N$)" value="550" style="padding: 0.65rem 0.85rem; border: 1px solid var(--ep-slate-200); border-radius: 8px; font-size: 0.85rem;">
-                            <input type="number" name="tier_vip_qty" placeholder="Cap Qty" value="100" style="padding: 0.65rem 0.85rem; border: 1px solid var(--ep-slate-200); border-radius: 8px; font-size: 0.85rem;">
+                    <!-- Dynamic Container for Create Modal -->
+                    <div id="epCreateTiersContainer" style="display: flex; flex-direction: column; gap: 0.75rem;">
+                        <!-- Initialized dynamically via JS -->
+                    </div>
+
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 0.85rem; padding-top: 0.85rem; border-top: 1px dashed var(--ep-slate-200); flex-wrap: wrap; gap: 0.5rem;">
+                        <button type="button" onclick="epAddTierRow('create')" class="ep-btn ep-btn-sm ep-btn-outline" style="font-size: 0.82rem; font-weight: 700; color: var(--ep-teal-dark); border-color: var(--ep-teal-dark); background: #fff; cursor: pointer; display: inline-flex; align-items: center; gap: 0.35rem;">
+                            ➕ Add Ticket Category
+                        </button>
+                        <div style="display: flex; gap: 0.35rem; align-items: center; flex-wrap: wrap;">
+                            <span style="font-size: 0.72rem; color: #64748B; font-weight: 600;">Quick Add:</span>
+                            <button type="button" onclick="epQuickAddTier('early_bird', 'create')" style="font-size: 0.7rem; background: #F1F5F9; border: 1px solid #CBD5E1; border-radius: 4px; padding: 2px 7px; cursor: pointer; font-weight: 600;">+ Early Bird</button>
+                            <button type="button" onclick="epQuickAddTier('vip', 'create')" style="font-size: 0.7rem; background: #F1F5F9; border: 1px solid #CBD5E1; border-radius: 4px; padding: 2px 7px; cursor: pointer; font-weight: 600;">+ VIP</button>
+                            <button type="button" onclick="epQuickAddTier('vvip', 'create')" style="font-size: 0.7rem; background: #F1F5F9; border: 1px solid #CBD5E1; border-radius: 4px; padding: 2px 7px; cursor: pointer; font-weight: 600;">+ VVIP</button>
+                            <button type="button" onclick="epQuickAddTier('student', 'create')" style="font-size: 0.7rem; background: #F1F5F9; border: 1px solid #CBD5E1; border-radius: 4px; padding: 2px 7px; cursor: pointer; font-weight: 600;">+ Student</button>
+                            <button type="button" onclick="epQuickAddTier('group', 'create')" style="font-size: 0.7rem; background: #F1F5F9; border: 1px solid #CBD5E1; border-radius: 4px; padding: 2px 7px; cursor: pointer; font-weight: 600;">+ Group</button>
+                            <button type="button" onclick="epQuickAddTier('complimentary', 'create')" style="font-size: 0.7rem; background: #ECFDF5; border: 1px solid #A7F3D0; color: #065F46; border-radius: 4px; padding: 2px 7px; cursor: pointer; font-weight: 700;">+ Free / Comp</button>
                         </div>
                     </div>
                 </div>
@@ -1361,46 +1420,33 @@ get_header();
                     </div>
                 </div>
 
-                <!-- Structured Ticket Tiers -->
+                <!-- SOW 6.1: Dynamic Ticket Tier & Category Manager (Add & Delete) -->
                 <div style="background: var(--ep-slate-50); border: 1px solid var(--ep-slate-200); border-radius: 12px; padding: 1.25rem;">
-                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem;">
-                        <strong style="color: var(--ep-navy); font-size: 0.9rem;">Ticket Tier Pricing & Capacity Quotas</strong>
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem; flex-wrap: wrap; gap: 0.5rem;">
+                        <div>
+                            <span style="font-size: 0.75rem; font-weight: 800; text-transform: uppercase; color: var(--ep-teal-dark); letter-spacing: 0.5px;">SOW 6.1 Ticket Categories</span>
+                            <strong style="color: var(--ep-navy); font-size: 0.95rem; display: block;">Ticket Inventory & Pricing Quotas</strong>
+                        </div>
                         <span style="font-size: 0.75rem; color: #64748B;">Capacity cannot be set lower than already sold</span>
                     </div>
-                    
-                    <div style="margin-bottom: 1rem;">
-                        <div style="display: flex; justify-content: space-between; font-size: 0.75rem; font-weight: 700; text-transform: uppercase; color: var(--ep-teal-dark);">
-                            <span>Tier 1: General Admission</span>
-                            <span id="edit_tier_gen_sold_badge" style="color: #64748B; font-weight: 600;"></span>
-                        </div>
-                        <div style="display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 0.5rem; margin-top: 0.25rem;">
-                            <input type="text" name="edit_tier_gen_name" id="edit_tier_gen_name" value="General Admission" style="padding: 0.65rem 0.85rem; border: 1px solid var(--ep-slate-200); border-radius: 8px; font-size: 0.85rem;">
-                            <input type="number" name="edit_tier_gen_price" id="edit_tier_gen_price" placeholder="Price (N$)" value="200" style="padding: 0.65rem 0.85rem; border: 1px solid var(--ep-slate-200); border-radius: 8px; font-size: 0.85rem;">
-                            <input type="number" name="edit_tier_gen_qty" id="edit_tier_gen_qty" placeholder="Cap Qty" value="500" style="padding: 0.65rem 0.85rem; border: 1px solid var(--ep-slate-200); border-radius: 8px; font-size: 0.85rem;">
-                        </div>
+
+                    <!-- Dynamic Container for Edit Modal -->
+                    <div id="epEditTiersContainer" style="display: flex; flex-direction: column; gap: 0.75rem;">
+                        <!-- Populated dynamically via openEditEventModal() -->
                     </div>
 
-                    <div style="margin-bottom: 1rem;">
-                        <div style="display: flex; justify-content: space-between; font-size: 0.75rem; font-weight: 700; text-transform: uppercase; color: var(--ep-navy);">
-                            <span>Tier 2: VIP Golden Circle (Optional)</span>
-                            <span id="edit_tier_vip_sold_badge" style="color: #64748B; font-weight: 600;"></span>
-                        </div>
-                        <div style="display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 0.5rem; margin-top: 0.25rem;">
-                            <input type="text" name="edit_tier_vip_name" id="edit_tier_vip_name" value="VIP Golden Circle" style="padding: 0.65rem 0.85rem; border: 1px solid var(--ep-slate-200); border-radius: 8px; font-size: 0.85rem;">
-                            <input type="number" name="edit_tier_vip_price" id="edit_tier_vip_price" placeholder="Price (N$)" value="550" style="padding: 0.65rem 0.85rem; border: 1px solid var(--ep-slate-200); border-radius: 8px; font-size: 0.85rem;">
-                            <input type="number" name="edit_tier_vip_qty" id="edit_tier_vip_qty" placeholder="Cap Qty" value="100" style="padding: 0.65rem 0.85rem; border: 1px solid var(--ep-slate-200); border-radius: 8px; font-size: 0.85rem;">
-                        </div>
-                    </div>
-
-                    <div>
-                        <div style="display: flex; justify-content: space-between; font-size: 0.75rem; font-weight: 700; text-transform: uppercase; color: var(--ep-navy);">
-                            <span>Tier 3: Early Bird Pass (Optional)</span>
-                            <span id="edit_tier_early_sold_badge" style="color: #64748B; font-weight: 600;"></span>
-                        </div>
-                        <div style="display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 0.5rem; margin-top: 0.25rem;">
-                            <input type="text" name="edit_tier_early_name" id="edit_tier_early_name" value="Early Bird Pass" style="padding: 0.65rem 0.85rem; border: 1px solid var(--ep-slate-200); border-radius: 8px; font-size: 0.85rem;">
-                            <input type="number" name="edit_tier_early_price" id="edit_tier_early_price" placeholder="Price (N$)" value="100" style="padding: 0.65rem 0.85rem; border: 1px solid var(--ep-slate-200); border-radius: 8px; font-size: 0.85rem;">
-                            <input type="number" name="edit_tier_early_qty" id="edit_tier_early_qty" placeholder="Cap Qty" value="0" style="padding: 0.65rem 0.85rem; border: 1px solid var(--ep-slate-200); border-radius: 8px; font-size: 0.85rem;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 0.85rem; padding-top: 0.85rem; border-top: 1px dashed var(--ep-slate-200); flex-wrap: wrap; gap: 0.5rem;">
+                        <button type="button" onclick="epAddTierRow('edit')" class="ep-btn ep-btn-sm ep-btn-outline" style="font-size: 0.82rem; font-weight: 700; color: var(--ep-teal-dark); border-color: var(--ep-teal-dark); background: #fff; cursor: pointer; display: inline-flex; align-items: center; gap: 0.35rem;">
+                            ➕ Add Ticket Category
+                        </button>
+                        <div style="display: flex; gap: 0.35rem; align-items: center; flex-wrap: wrap;">
+                            <span style="font-size: 0.72rem; color: #64748B; font-weight: 600;">Preset Quick Add:</span>
+                            <button type="button" onclick="epQuickAddTier('early_bird', 'edit')" style="font-size: 0.7rem; background: #F1F5F9; border: 1px solid #CBD5E1; border-radius: 4px; padding: 2px 7px; cursor: pointer; font-weight: 600;">+ Early Bird</button>
+                            <button type="button" onclick="epQuickAddTier('vip', 'edit')" style="font-size: 0.7rem; background: #F1F5F9; border: 1px solid #CBD5E1; border-radius: 4px; padding: 2px 7px; cursor: pointer; font-weight: 600;">+ VIP</button>
+                            <button type="button" onclick="epQuickAddTier('vvip', 'edit')" style="font-size: 0.7rem; background: #F1F5F9; border: 1px solid #CBD5E1; border-radius: 4px; padding: 2px 7px; cursor: pointer; font-weight: 600;">+ VVIP</button>
+                            <button type="button" onclick="epQuickAddTier('student', 'edit')" style="font-size: 0.7rem; background: #F1F5F9; border: 1px solid #CBD5E1; border-radius: 4px; padding: 2px 7px; cursor: pointer; font-weight: 600;">+ Student</button>
+                            <button type="button" onclick="epQuickAddTier('group', 'edit')" style="font-size: 0.7rem; background: #F1F5F9; border: 1px solid #CBD5E1; border-radius: 4px; padding: 2px 7px; cursor: pointer; font-weight: 600;">+ Group</button>
+                            <button type="button" onclick="epQuickAddTier('complimentary', 'edit')" style="font-size: 0.7rem; background: #ECFDF5; border: 1px solid #A7F3D0; color: #065F46; border-radius: 4px; padding: 2px 7px; cursor: pointer; font-weight: 700;">+ Free / Comp</button>
                         </div>
                     </div>
                 </div>
@@ -1616,23 +1662,218 @@ function openEditEventModal(data) {
         editGalleryStatus.style.color = '#64748B';
     }
 
-    document.getElementById('edit_tier_gen_price').value = data.gen_price;
-    document.getElementById('edit_tier_gen_qty').value = data.gen_qty;
-    document.getElementById('edit_tier_gen_qty').min = data.gen_sold;
-    document.getElementById('edit_tier_gen_sold_badge').textContent = `Sold: ${data.gen_sold} / Cap: ${data.gen_qty}`;
-
-    document.getElementById('edit_tier_vip_price').value = data.vip_price;
-    document.getElementById('edit_tier_vip_qty').value = data.vip_qty;
-    document.getElementById('edit_tier_vip_qty').min = data.vip_sold;
-    document.getElementById('edit_tier_vip_sold_badge').textContent = `Sold: ${data.vip_sold} / Cap: ${data.vip_qty}`;
-
-    document.getElementById('edit_tier_early_price').value = data.early_price;
-    document.getElementById('edit_tier_early_qty').value = data.early_qty;
-    document.getElementById('edit_tier_early_qty').min = data.early_sold;
-    document.getElementById('edit_tier_early_sold_badge').textContent = `Sold: ${data.early_sold} / Cap: ${data.early_qty}`;
+    // SOW 6.1: Dynamic Ticket Categories Manager in Edit Modal
+    const editContainer = document.getElementById('epEditTiersContainer');
+    if (editContainer) {
+        editContainer.innerHTML = '';
+        epEditTierCounter = 0;
+        let tiersList = [];
+        if (data.tiers && typeof data.tiers === 'object') {
+            tiersList = Object.values(data.tiers);
+        }
+        if (tiersList.length === 0) {
+            tiersList = [
+                { id: 'general', name: 'General Admission', price: data.gen_price || 200, total_quantity: data.gen_qty || 500, sold_quantity: data.gen_sold || 0, desc: 'Standard entrance access and open stage viewing area.' }
+            ];
+            if (data.vip_qty > 0 || data.vip_sold > 0) {
+                tiersList.push({ id: 'vip', name: 'VIP Golden Circle', price: data.vip_price || 550, total_quantity: data.vip_qty || 100, sold_quantity: data.vip_sold || 0, desc: 'Front-of-stage golden circle, fast-track entrance and VIP bar.' });
+            }
+            if (data.early_qty > 0 || data.early_sold > 0) {
+                tiersList.push({ id: 'early_bird', name: 'Early Bird Pass', price: data.early_price || 100, total_quantity: data.early_qty || 50, sold_quantity: data.early_sold || 0, desc: 'Discounted entrance pass. Limited quota.' });
+            }
+        }
+        tiersList.forEach(t => {
+            const tempDiv = document.createElement('div');
+            tempDiv.innerHTML = epBuildTierCardHtml('edit', epEditTierCounter++, t);
+            if (tempDiv.firstElementChild) {
+                editContainer.appendChild(tempDiv.firstElementChild);
+            }
+        });
+    }
 
     document.getElementById('epEditEventModal').style.display = 'flex';
 }
+
+// SOW 6.1: Ticket Category Presets & Dynamic Add/Delete Management
+const EP_SOW_PRESETS = {
+    'general': {
+        name: 'General Admission',
+        price: 200,
+        qty: 500,
+        desc: 'Standard entrance access and open stage viewing area.'
+    },
+    'early_bird': {
+        name: 'Early Bird Pass',
+        price: 120,
+        qty: 150,
+        desc: 'Discounted entrance pass. Limited quota until sold out.'
+    },
+    'vip': {
+        name: 'VIP Golden Circle',
+        price: 550,
+        qty: 100,
+        desc: 'Front-of-stage golden circle, fast-track entrance and VIP bar.'
+    },
+    'vvip': {
+        name: 'VVIP Experience',
+        price: 1200,
+        qty: 30,
+        desc: 'Ultra VIP lounge, complimentary hospitality & backstage access.'
+    },
+    'student': {
+        name: 'Student Tickets',
+        price: 80,
+        qty: 200,
+        desc: 'Special student concession. Valid student university ID required at gate.'
+    },
+    'group': {
+        name: 'Group Tickets (Pass for 5)',
+        price: 800,
+        qty: 50,
+        desc: 'Group admission pass admitting up to 5 attendees together.'
+    },
+    'complimentary': {
+        name: 'Complimentary Tickets',
+        price: 0,
+        qty: 50,
+        desc: 'Complimentary pass (Free N$ 0.00) for VIP guests, media & sponsors.'
+    }
+};
+
+let epCreateTierCounter = 0;
+let epEditTierCounter = 0;
+
+function epBuildTierCardHtml(mode, index, tier) {
+    const t = tier || {};
+    const tId = t.id || ('tier_' + Math.random().toString(36).substring(2, 7));
+    const tName = t.name || 'General Admission';
+    const tPrice = (t.price !== undefined && t.price !== null) ? t.price : 200;
+    const tQty = t.total_quantity || t.qty || 500;
+    const tSold = parseInt(t.sold_quantity || 0, 10);
+    const tDesc = t.desc || '';
+    const minQty = tSold > 0 ? tSold : 1;
+
+    let deleteHtml = '';
+    if (tSold > 0) {
+        deleteHtml = `
+            <div style="display: flex; align-items: center; gap: 0.4rem;">
+                <span style="background: #EFF6FF; color: #1E40AF; padding: 3px 8px; border-radius: 999px; font-size: 0.72rem; font-weight: 700; border: 1px solid #BFDBFE;">Sold: ${tSold} / Cap: ${tQty}</span>
+                <span style="font-size: 0.72rem; color: #64748B; background: #F1F5F9; border: 1px solid #E2E8F0; padding: 3px 8px; border-radius: 6px;" title="Cannot delete this category because tickets have already been issued to customers.">🔒 Sold (${tSold}) - Cannot Delete</span>
+            </div>`;
+    } else {
+        deleteHtml = `
+            <button type="button" onclick="epRemoveTierRow(this)" style="background: #FEF2F2; color: #DC2626; border: 1px solid #FECACA; border-radius: 6px; padding: 0.3rem 0.65rem; font-size: 0.75rem; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 0.25rem; transition: background 0.15s ease;" onmouseover="this.style.background='#FEE2E2'" onmouseout="this.style.background='#FEF2F2'">
+                🗑️ Delete Category
+            </button>`;
+    }
+
+    return `
+    <div class="ep-tier-card" data-tier-id="${orgEscape(tId)}" style="background: #ffffff; border: 1px solid var(--ep-slate-200); border-radius: 10px; padding: 0.9rem 1rem; box-shadow: 0 1px 3px rgba(0,0,0,0.04); position: relative;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.6rem; flex-wrap: wrap; gap: 0.5rem;">
+            <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+                <span style="font-size: 0.72rem; font-weight: 800; text-transform: uppercase; color: var(--ep-teal-dark, #0d9488); letter-spacing: 0.5px;">SOW Category</span>
+                <select onchange="epApplyPreset(this)" style="font-size: 0.76rem; padding: 2px 8px; border-radius: 6px; border: 1px solid #CBD5E1; background: #F8FAFC; color: #1E293B; cursor: pointer;">
+                    <option value="">-- Apply SOW Preset --</option>
+                    <option value="general">General Admission</option>
+                    <option value="early_bird">Early Bird Pass</option>
+                    <option value="vip">VIP Golden Circle</option>
+                    <option value="vvip">VVIP Experience</option>
+                    <option value="student">Student Tickets</option>
+                    <option value="group">Group Tickets (Pass for 5)</option>
+                    <option value="complimentary">Complimentary Tickets (Free N$ 0)</option>
+                </select>
+            </div>
+            <div>
+                ${deleteHtml}
+            </div>
+        </div>
+
+        <div style="display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 0.65rem;">
+            <div>
+                <label style="display: block; font-size: 0.72rem; font-weight: 700; color: #475569; margin-bottom: 3px;">Category Name *</label>
+                <input type="text" name="tiers[${index}][name]" class="ep-tier-name" value="${orgEscape(tName)}" required placeholder="e.g. Student Tickets" style="width: 100%; padding: 0.55rem 0.75rem; border: 1px solid var(--ep-slate-200); border-radius: 6px; font-size: 0.85rem; font-weight: 600;">
+            </div>
+            <div>
+                <label style="display: block; font-size: 0.72rem; font-weight: 700; color: #475569; margin-bottom: 3px;">Price (N$) *</label>
+                <input type="number" step="any" min="0" name="tiers[${index}][price]" class="ep-tier-price" value="${tPrice}" required placeholder="0.00" style="width: 100%; padding: 0.55rem 0.75rem; border: 1px solid var(--ep-slate-200); border-radius: 6px; font-size: 0.85rem; font-weight: 600;">
+            </div>
+            <div>
+                <label style="display: block; font-size: 0.72rem; font-weight: 700; color: #475569; margin-bottom: 3px;">Capacity Cap *</label>
+                <input type="number" min="${minQty}" name="tiers[${index}][qty]" class="ep-tier-qty" value="${tQty}" required placeholder="100" style="width: 100%; padding: 0.55rem 0.75rem; border: 1px solid var(--ep-slate-200); border-radius: 6px; font-size: 0.85rem; font-weight: 600;">
+            </div>
+        </div>
+        <div style="margin-top: 0.5rem;">
+            <input type="text" name="tiers[${index}][desc]" class="ep-tier-desc" value="${orgEscape(tDesc)}" placeholder="Perks & Privileges (e.g. Front stage access, complimentary drinks, student ID check)" style="width: 100%; padding: 0.45rem 0.65rem; border: 1px solid #E2E8F0; border-radius: 6px; font-size: 0.78rem; color: #334155;">
+        </div>
+        <input type="hidden" name="tiers[${index}][id]" class="ep-tier-id" value="${orgEscape(tId)}">
+    </div>`;
+}
+
+function epInitCreateTiers() {
+    const container = document.getElementById('epCreateTiersContainer');
+    if (!container || container.children.length > 0) return;
+    epCreateTierCounter = 0;
+    container.innerHTML = 
+        epBuildTierCardHtml('create', epCreateTierCounter++, EP_SOW_PRESETS.general) +
+        epBuildTierCardHtml('create', epCreateTierCounter++, EP_SOW_PRESETS.vip);
+}
+
+function epAddTierRow(mode, presetKey) {
+    const container = document.getElementById(mode === 'create' ? 'epCreateTiersContainer' : 'epEditTiersContainer');
+    if (!container) return;
+    const preset = (presetKey && EP_SOW_PRESETS[presetKey]) ? EP_SOW_PRESETS[presetKey] : {
+        name: 'New Ticket Category',
+        price: 150,
+        qty: 100,
+        desc: 'Event admission pass.'
+    };
+    const idx = (mode === 'create') ? epCreateTierCounter++ : epEditTierCounter++;
+    const tempDiv = document.createElement('div');
+    tempDiv.innerHTML = epBuildTierCardHtml(mode, idx, preset);
+    if (tempDiv.firstElementChild) {
+        container.appendChild(tempDiv.firstElementChild);
+    }
+}
+
+function epQuickAddTier(presetKey, mode) {
+    epAddTierRow(mode, presetKey);
+}
+
+function epRemoveTierRow(btn) {
+    const card = btn.closest('.ep-tier-card');
+    if (!card) return;
+    const container = card.parentElement;
+    if (container && container.querySelectorAll('.ep-tier-card').length <= 1) {
+        alert('Event mein kam se kam ek (1) ticket category honi chahiye. Aap aakhri category ko delete nahi kar sakte.');
+        return;
+    }
+    card.remove();
+}
+
+function epApplyPreset(selectEl) {
+    const key = selectEl.value;
+    if (!key || !EP_SOW_PRESETS[key]) return;
+    const preset = EP_SOW_PRESETS[key];
+    const card = selectEl.closest('.ep-tier-card');
+    if (!card) return;
+
+    const nameInput = card.querySelector('.ep-tier-name');
+    const priceInput = card.querySelector('.ep-tier-price');
+    const qtyInput = card.querySelector('.ep-tier-qty');
+    const descInput = card.querySelector('.ep-tier-desc');
+    const idInput = card.querySelector('.ep-tier-id');
+
+    if (nameInput) nameInput.value = preset.name;
+    if (priceInput) priceInput.value = preset.price;
+    if (qtyInput && (parseInt(qtyInput.value, 10) === 0 || !qtyInput.value)) qtyInput.value = preset.qty;
+    if (descInput) descInput.value = preset.desc;
+    if (idInput && (!idInput.value || idInput.value.startsWith('tier_'))) {
+        idInput.value = key;
+    }
+}
+
+document.addEventListener('DOMContentLoaded', epInitCreateTiers);
+epInitCreateTiers();
 
 function openAttendeeModal(eventId, title) {
     curOrgEventId = eventId;
