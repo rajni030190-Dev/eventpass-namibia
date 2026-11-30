@@ -73,6 +73,10 @@ if ($event_post && $event_post->post_type === 'ep_event') {
     $custom_img  = get_post_meta($event_id, '_ep_event_image', true);
     $image       = $thumb_url ?: ($custom_img ?: get_template_directory_uri() . '/assets/images/hero/concert-lights.jpg');
 
+    // SOW 5.1: Event Terms & Conditions and Refund Policy
+    $event_terms = get_post_meta($event_id, '_ep_event_terms', true);
+    $event_refund_policy = get_post_meta($event_id, '_ep_event_refund_policy', true);
+
     // SOW 4.1: Poster & Gallery Image Logic
     $poster_img = get_post_meta($event_id, '_ep_event_poster', true) ?: $image;
 
@@ -332,6 +336,57 @@ if ($event_post && $event_post->post_type === 'ep_event') {
                         <span>🛡️ Protected by EventPass Buyer Guarantee</span>
                         <span>Namibia NPS Compliant</span>
                     </div>
+                </div>
+
+                <!-- SOW 5.1: Event Terms and Conditions -->
+                <div style="margin-top: 1.5rem; background: #ffffff; border: 1px solid var(--ep-slate-200); border-radius: var(--ep-radius-lg); padding: 1.75rem; box-shadow: var(--ep-shadow-sm);">
+                    <div style="display: flex; align-items: center; gap: 0.6rem; margin-bottom: 1rem;">
+                        <span style="font-size: 1.25rem;">📋</span>
+                        <div>
+                            <span style="font-size: 0.75rem; text-transform: uppercase; color: var(--ep-teal-dark); font-weight: 700; letter-spacing: 0.5px;">Gate & Admission Rules</span>
+                            <h3 style="font-size: 1.25rem; font-weight: 800; color: var(--ep-navy); margin: 0.1rem 0 0;">Event Terms & Conditions</h3>
+                        </div>
+                    </div>
+                    <?php if (!empty($event_terms)) : ?>
+                        <div style="color: var(--ep-slate-700); font-size: 0.92rem; line-height: 1.65; white-space: pre-line; background: var(--ep-slate-50); padding: 1rem 1.25rem; border-radius: 10px; border-left: 3px solid var(--ep-teal);">
+                            <?php echo esc_html($event_terms); ?>
+                        </div>
+                    <?php else : ?>
+                        <div style="color: var(--ep-slate-600); font-size: 0.9rem; line-height: 1.6; background: var(--ep-slate-50); padding: 1rem 1.25rem; border-radius: 10px;">
+                            <ul style="margin: 0; padding-left: 1.25rem; display: flex; flex-direction: column; gap: 0.35rem;">
+                                <li>Valid digital QR pass or printed EventPass ticket required for gate entry.</li>
+                                <li>Right of admission reserved by event management and venue security.</li>
+                                <li>Outside food, alcoholic beverages, and hazardous items are prohibited.</li>
+                                <li>Attendees agree to comply with standard venue code of conduct and safety guidelines.</li>
+                            </ul>
+                        </div>
+                    <?php endif; ?>
+                    <p style="margin: 0.75rem 0 0; font-size: 0.78rem; color: #64748B;">Subject to the overarching <a href="<?php echo esc_url(home_url('/terms-conditions')); ?>" target="_blank" style="color: var(--ep-teal-dark); text-decoration: underline;">EventPass Namibia Terms of Service</a>.</p>
+                </div>
+
+                <!-- SOW 5.1: Refund & Ticket Cancellation Policy -->
+                <div style="margin-top: 1.5rem; background: #ffffff; border: 1px solid var(--ep-slate-200); border-radius: var(--ep-radius-lg); padding: 1.75rem; box-shadow: var(--ep-shadow-sm);">
+                    <div style="display: flex; align-items: center; gap: 0.6rem; margin-bottom: 1rem;">
+                        <span style="font-size: 1.25rem;">🔄</span>
+                        <div>
+                            <span style="font-size: 0.75rem; text-transform: uppercase; color: var(--ep-teal-dark); font-weight: 700; letter-spacing: 0.5px;">Buyer Protection Policy</span>
+                            <h3 style="font-size: 1.25rem; font-weight: 800; color: var(--ep-navy); margin: 0.1rem 0 0;">Refund & Ticket Cancellation Policy</h3>
+                        </div>
+                    </div>
+                    <?php if (!empty($event_refund_policy)) : ?>
+                        <div style="color: var(--ep-slate-700); font-size: 0.92rem; line-height: 1.65; white-space: pre-line; background: var(--ep-slate-50); padding: 1rem 1.25rem; border-radius: 10px; border-left: 3px solid #059669;">
+                            <?php echo esc_html($event_refund_policy); ?>
+                        </div>
+                    <?php else : ?>
+                        <div style="color: var(--ep-slate-600); font-size: 0.9rem; line-height: 1.6; background: var(--ep-slate-50); padding: 1rem 1.25rem; border-radius: 10px;">
+                            <ul style="margin: 0; padding-left: 1.25rem; display: flex; flex-direction: column; gap: 0.35rem;">
+                                <li>Tickets are non-refundable within 48 hours of scheduled event start time.</li>
+                                <li>In the event of cancellation or rescheduling by organiser, 100% full refund is issued automatically.</li>
+                                <li>Eligible refund requests are processed back to your original bank card / payment method within 3-5 business days.</li>
+                            </ul>
+                        </div>
+                    <?php endif; ?>
+                    <p style="margin: 0.75rem 0 0; font-size: 0.78rem; color: #64748B;">For inquiries or dispute assistance, review our <a href="<?php echo esc_url(home_url('/refund-cancellation')); ?>" target="_blank" style="color: var(--ep-teal-dark); text-decoration: underline;">Official Refund Policy</a> or contact support.</p>
                 </div>
             </div>
 

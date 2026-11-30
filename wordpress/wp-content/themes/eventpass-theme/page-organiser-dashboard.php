@@ -356,6 +356,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_create_event_nonce
                 update_post_meta($new_event_id, '_ep_ticket_tiers', $tiers);
                 update_post_meta($new_event_id, '_ep_min_price', $min_price);
 
+                // SOW 5.1: Event Terms & Conditions and Refund Policy
+                $event_terms = sanitize_textarea_field($_POST['event_terms'] ?? '');
+                $event_refund_policy = sanitize_textarea_field($_POST['event_refund_policy'] ?? '');
+                update_post_meta($new_event_id, '_ep_event_terms', $event_terms);
+                update_post_meta($new_event_id, '_ep_event_refund_policy', $event_refund_policy);
+
                 $flash_msg  = 'Event submitted successfully! It is now in Pending status awaiting Admin review and approval before going live.';
                 $flash_type = 'success';
             } else {
@@ -596,6 +602,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_edit_event_nonce']
 
             update_post_meta($edit_event_id, '_ep_ticket_tiers', $tiers);
             update_post_meta($edit_event_id, '_ep_min_price', $min_price);
+
+            // SOW 5.1: Event Terms & Conditions and Refund Policy
+            $edit_event_terms = sanitize_textarea_field($_POST['edit_event_terms'] ?? '');
+            $edit_event_refund_policy = sanitize_textarea_field($_POST['edit_event_refund_policy'] ?? '');
+            update_post_meta($edit_event_id, '_ep_event_terms', $edit_event_terms);
+            update_post_meta($edit_event_id, '_ep_event_refund_policy', $edit_event_refund_policy);
 
             $flash_msg  = 'Event details and ticket tier quotas updated successfully!';
             $flash_type = 'success';
@@ -860,6 +872,8 @@ get_header();
                                         'poster'      => $ev_poster,
                                         'gallery'     => $ev_gallery_str,
                                         'desc'        => $ev_desc,
+                                        'terms'       => get_post_meta($ev_id, '_ep_event_terms', true) ?: '',
+                                        'refund_policy' => get_post_meta($ev_id, '_ep_event_refund_policy', true) ?: '',
                                         'nonce'       => wp_create_nonce('ep_edit_event_action_' . $ev_id),
                                         'tiers'       => $ev_tiers,
                                         'gen_price'   => $gen_tier['price'] ?? 150,
@@ -1275,6 +1289,23 @@ get_header();
                     </div>
                 </div>
 
+                <!-- SOW 5.1: Event Terms & Conditions and Refund Policy -->
+                <div style="background: var(--ep-slate-50); border: 1px solid var(--ep-slate-200); border-radius: 12px; padding: 1.25rem; display: flex; flex-direction: column; gap: 1rem;">
+                    <div>
+                        <span style="font-size: 0.75rem; font-weight: 800; text-transform: uppercase; color: var(--ep-teal-dark); letter-spacing: 0.5px;">SOW 5.1 Admission Rules & Policy</span>
+                        <strong style="color: var(--ep-navy); font-size: 0.95rem; display: block;">Event Terms & Conditions & Refund Policy</strong>
+                        <p style="font-size: 0.8rem; color: #64748B; margin: 0.2rem 0 0;">Specify gate entry rules (age restrictions, prohibited items) and ticket cancellation / refund terms for attendees.</p>
+                    </div>
+                    <div>
+                        <label style="display: block; font-size: 0.85rem; font-weight: 700; color: var(--ep-navy); margin-bottom: 0.35rem;">Event Entry Terms & Admission Rules</label>
+                        <textarea name="event_terms" rows="3" placeholder="e.g. 18+ only with valid ID. No outside alcohol, weapons, or professional cameras. Security reserves the right of admission." style="width: 100%; padding: 0.75rem 1rem; border: 1px solid var(--ep-slate-200); border-radius: 8px; font-size: 0.88rem; background: #fff;"></textarea>
+                    </div>
+                    <div>
+                        <label style="display: block; font-size: 0.85rem; font-weight: 700; color: var(--ep-navy); margin-bottom: 0.35rem;">Refund & Cancellation Policy</label>
+                        <textarea name="event_refund_policy" rows="3" placeholder="e.g. 100% refund available up to 7 days prior to event. In case of event postponement or cancellation, full refunds will be automatically credited to the original payment method." style="width: 100%; padding: 0.75rem 1rem; border: 1px solid var(--ep-slate-200); border-radius: 8px; font-size: 0.88rem; background: #fff;"></textarea>
+                    </div>
+                </div>
+
                 <div style="display: flex; gap: 1rem; justify-content: flex-end; margin-top: 1rem;">
                     <button type="button" onclick="document.getElementById('epEventCreateModal').style.display='none';" class="ep-btn ep-btn-outline" style="border-color: var(--ep-slate-200);">Cancel</button>
                     <button type="submit" class="ep-btn ep-btn-primary">
@@ -1464,6 +1495,23 @@ get_header();
                     </div>
                 </div>
 
+                <!-- SOW 5.1: Event Terms & Conditions and Refund Policy -->
+                <div style="background: var(--ep-slate-50); border: 1px solid var(--ep-slate-200); border-radius: 12px; padding: 1.25rem; display: flex; flex-direction: column; gap: 1rem;">
+                    <div>
+                        <span style="font-size: 0.75rem; font-weight: 800; text-transform: uppercase; color: var(--ep-teal-dark); letter-spacing: 0.5px;">SOW 5.1 Admission Rules & Policy</span>
+                        <strong style="color: var(--ep-navy); font-size: 0.95rem; display: block;">Event Terms & Conditions & Refund Policy</strong>
+                        <p style="font-size: 0.8rem; color: #64748B; margin: 0.2rem 0 0;">Specify gate entry rules and ticket cancellation / refund terms for attendees.</p>
+                    </div>
+                    <div>
+                        <label style="display: block; font-size: 0.85rem; font-weight: 700; color: var(--ep-navy); margin-bottom: 0.35rem;">Event Entry Terms & Admission Rules</label>
+                        <textarea name="edit_event_terms" id="edit_event_terms" rows="3" placeholder="e.g. 18+ only with valid ID. No outside alcohol, weapons, or professional cameras." style="width: 100%; padding: 0.75rem 1rem; border: 1px solid var(--ep-slate-200); border-radius: 8px; font-size: 0.88rem; background: #fff;"></textarea>
+                    </div>
+                    <div>
+                        <label style="display: block; font-size: 0.85rem; font-weight: 700; color: var(--ep-navy); margin-bottom: 0.35rem;">Refund & Cancellation Policy</label>
+                        <textarea name="edit_event_refund_policy" id="edit_event_refund_policy" rows="3" placeholder="e.g. Full refund up to 7 days prior to event. In case of event postponement or cancellation, full refund will be processed." style="width: 100%; padding: 0.75rem 1rem; border: 1px solid var(--ep-slate-200); border-radius: 8px; font-size: 0.88rem; background: #fff;"></textarea>
+                    </div>
+                </div>
+
                 <div style="display: flex; gap: 1rem; justify-content: flex-end; margin-top: 1rem;">
                     <button type="button" onclick="document.getElementById('epEditEventModal').style.display='none';" class="ep-btn ep-btn-outline" style="border-color: var(--ep-slate-200);">Cancel</button>
                     <button type="submit" class="ep-btn ep-btn-primary">
@@ -1617,6 +1665,12 @@ function openEditEventModal(data) {
     }
 
     document.getElementById('edit_event_description').value = data.desc;
+    if (document.getElementById('edit_event_terms')) {
+        document.getElementById('edit_event_terms').value = data.terms || '';
+    }
+    if (document.getElementById('edit_event_refund_policy')) {
+        document.getElementById('edit_event_refund_policy').value = data.refund_policy || '';
+    }
     if (document.getElementById('edit_event_poster')) {
         document.getElementById('edit_event_poster').value = data.poster || '';
     }
