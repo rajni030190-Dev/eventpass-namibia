@@ -216,9 +216,13 @@ class EventPass_Payout_Engine {
 
         foreach ($orders as $ord) {
             $status = get_post_meta($ord->ID, '_ep_order_payment_status', true);
-            if ($status !== 'completed') continue;
+            if ($status !== 'completed' && $status !== 'successful' && $status !== 'partially_refunded') continue;
 
             $total = floatval(get_post_meta($ord->ID, '_ep_order_total', true));
+            if ($status === 'partially_refunded') {
+                $ref_amt = floatval(get_post_meta($ord->ID, '_ep_order_refunded_amount', true));
+                $total = max(0, $total - $ref_amt);
+            }
             $comm  = floatval(get_post_meta($ord->ID, '_ep_order_commission_amount', true));
             $net   = floatval(get_post_meta($ord->ID, '_ep_order_net_payout', true));
             if ($comm <= 0 && $total > 0) {

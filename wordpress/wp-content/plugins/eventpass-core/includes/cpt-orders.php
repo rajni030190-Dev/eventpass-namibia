@@ -56,6 +56,21 @@ function eventpass_ep_order_columns($columns) {
 }
 add_filter('manage_ep_order_posts_columns', 'eventpass_ep_order_columns');
 
+/**
+ * SOW Section 7: Supported Payment Statuses
+ * Pending, Successful, Failed, Cancelled, Refunded, Partially Refunded
+ */
+function eventpass_get_payment_statuses() {
+    return [
+        'pending'            => __('Pending', 'eventpass-core'),
+        'successful'         => __('Successful', 'eventpass-core'),
+        'failed'             => __('Failed', 'eventpass-core'),
+        'cancelled'          => __('Cancelled', 'eventpass-core'),
+        'refunded'           => __('Refunded', 'eventpass-core'),
+        'partially_refunded' => __('Partially Refunded', 'eventpass-core'),
+    ];
+}
+
 function eventpass_ep_order_custom_column($column, $post_id) {
     switch ($column) {
         case 'order_number':
@@ -86,12 +101,19 @@ function eventpass_ep_order_custom_column($column, $post_id) {
         case 'order_payment':
             $status = get_post_meta($post_id, '_ep_order_payment_status', true) ?: 'pending';
             $method = get_post_meta($post_id, '_ep_order_payment_method', true) ?: 'finatic';
-            if ($status === 'completed') {
-                echo '<span style="background:#ECFDF5; color:#065F46; padding:2px 8px; border-radius:999px; font-weight:700; font-size:11px;">PAID (' . esc_html(strtoupper($method)) . ')</span>';
+            if ($status === 'completed' || $status === 'successful') {
+                echo '<span style="background:#ECFDF5; color:#065F46; padding:2px 8px; border-radius:999px; font-weight:700; font-size:11px;">✓ SUCCESSFUL (' . esc_html(strtoupper($method)) . ')</span>';
+            } elseif ($status === 'refunded') {
+                echo '<span style="background:#FEE2E2; color:#991B1B; padding:2px 8px; border-radius:999px; font-weight:700; font-size:11px;">✕ REFUNDED</span>';
+            } elseif ($status === 'partially_refunded') {
+                $ref_amt = floatval(get_post_meta($post_id, '_ep_order_refunded_amount', true));
+                echo '<span style="background:#EEF2FF; color:#4338CA; padding:2px 8px; border-radius:999px; font-weight:700; font-size:11px;">↩ PARTIALLY REFUNDED (N$ ' . number_format($ref_amt, 2) . ')</span>';
+            } elseif ($status === 'failed' || $status === 'declined') {
+                echo '<span style="background:#FEF2F2; color:#DC2626; padding:2px 8px; border-radius:999px; font-weight:700; font-size:11px;">✕ FAILED</span>';
             } elseif ($status === 'cancelled') {
-                echo '<span style="background:#FEF2F2; color:#991B1B; padding:2px 8px; border-radius:999px; font-weight:700; font-size:11px;">CANCELLED</span>';
+                echo '<span style="background:#F1F5F9; color:#475569; padding:2px 8px; border-radius:999px; font-weight:700; font-size:11px;">⊘ CANCELLED</span>';
             } else {
-                echo '<span style="background:#FFFBEB; color:#92400E; padding:2px 8px; border-radius:999px; font-weight:700; font-size:11px;">PENDING</span>';
+                echo '<span style="background:#FFFBEB; color:#92400E; padding:2px 8px; border-radius:999px; font-weight:700; font-size:11px;">⏳ PENDING</span>';
             }
             break;
 
@@ -247,7 +269,7 @@ function eventpass_complete_order($order_id, $payment_method = 'finatic', $gatew
     }
 
     $current_status = get_post_meta($order_id, '_ep_order_payment_status', true);
-    if ($current_status === 'completed') {
+    if ($current_status === 'completed' || $current_status === 'successful') {
         return [
             'order_id'     => $order_id,
             'order_number' => get_post_meta($order_id, '_ep_order_number', true),

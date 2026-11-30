@@ -432,14 +432,22 @@ get_header();
                                         <td style="padding: 1rem 0.5rem; font-weight: 800; color: var(--ep-navy);">N$ <?php echo number_format($ord_total, 2); ?></td>
                                         <td style="padding: 1rem 0.5rem;"><small style="color: var(--ep-slate-600); font-weight: 600; text-transform: uppercase;"><?php echo esc_html($ord_method); ?></small></td>
                                         <td style="padding: 1rem 0.5rem;">
-                                            <?php if ($ord_status === 'completed') : ?>
-                                                <span style="background: #ECFDF5; color: #065F46; padding: 3px 9px; border-radius: 999px; font-weight: 700; font-size: 11px;">PAID / ISSUED</span>
+                                            <?php if ($ord_status === 'completed' || $ord_status === 'successful') : ?>
+                                                <span style="background: #ECFDF5; color: #065F46; padding: 3px 9px; border-radius: 999px; font-weight: 700; font-size: 11px;">✓ PAID / ISSUED</span>
+                                            <?php elseif ($ord_status === 'refunded') : ?>
+                                                <span style="background: #FEE2E2; color: #991B1B; padding: 3px 9px; border-radius: 999px; font-weight: 700; font-size: 11px;">✕ REFUNDED</span>
+                                            <?php elseif ($ord_status === 'partially_refunded') : 
+                                                $ref_amt = floatval(get_post_meta($ord_id, '_ep_order_refunded_amount', true));
+                                            ?>
+                                                <span style="background: #EEF2FF; color: #4338CA; padding: 3px 9px; border-radius: 999px; font-weight: 700; font-size: 11px;" title="Refunded: N$ <?php echo number_format($ref_amt, 2); ?>">
+                                                    ↩ PARTIALLY REFUNDED (-N$ <?php echo number_format($ref_amt, 2); ?>)
+                                                </span>
                                             <?php elseif ($ord_status === 'cancelled') : ?>
-                                                <span style="background: #FFFBEB; color: #92400E; padding: 3px 9px; border-radius: 999px; font-weight: 700; font-size: 11px;">CANCELLED</span>
+                                                <span style="background: #F1F5F9; color: #475569; padding: 3px 9px; border-radius: 999px; font-weight: 700; font-size: 11px;">⊘ CANCELLED</span>
                                             <?php elseif ($ord_status === 'failed' || $ord_status === 'declined') : ?>
-                                                <span style="background: #FEF2F2; color: #991B1B; padding: 3px 9px; border-radius: 999px; font-weight: 700; font-size: 11px;">DECLINED / FAILED</span>
+                                                <span style="background: #FEF2F2; color: #DC2626; padding: 3px 9px; border-radius: 999px; font-weight: 700; font-size: 11px;">✕ DECLINED / FAILED</span>
                                             <?php else : ?>
-                                                <span style="background: #FFFBEB; color: #92400E; padding: 3px 9px; border-radius: 999px; font-weight: 700; font-size: 11px;">PENDING VERIFICATION</span>
+                                                <span style="background: #FFFBEB; color: #92400E; padding: 3px 9px; border-radius: 999px; font-weight: 700; font-size: 11px;">⏳ PENDING VERIFICATION</span>
                                             <?php endif; ?>
                                         </td>
                                     </tr>

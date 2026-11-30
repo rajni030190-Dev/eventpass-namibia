@@ -287,42 +287,62 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_admin_nonce'])) {
             }
         }
 
-        // J. Refund / Void Order & Invalidate Tickets (SOW Section 10)
+        // J. Refund / Void Order & Invalidate Tickets (SOW Section 7 & 10)
         elseif ($admin_action === 'refund_order') {
-            $order_id = intval($_POST['order_id'] ?? 0);
-            if ($order_id > 0 && get_post_type($order_id) === 'ep_order') {
-                $gw_res = class_exists('EventPass_Finatic_Gateway')
-                    ? EventPass_Finatic_Gateway::process_refund($order_id, null, 'Admin initiated refund')
-                    : new WP_Error('missing_gateway', 'Payment gateway module not loaded.');
+            $order_id      = intval($_POST['order_id'] ?? 0);
+            $refund_type   = sanitize_key($_POST['refund_type'] ?? 'full');
+            $custom_amount = (isset($_POST['refund_amount']) && $_POST['refund_amount'] !== '') ? floatval($_POST['refund_amount']) : null;
+            $refund_reason = sanitize_text_field($_POST['refund_reason'] ?? 'Admin initiated refund');
 
-                if (is_wp_error($gw_res)) {
-                    $action_msg  = 'Refund failed at payment provider: ' . $gw_res->get_error_message();
+            if ($order_id > 0 && get_post_type($order_id) === 'ep_order') {
+                $order_total = floatval(get_post_meta($order_id, '_ep_order_total', true));
+                $amount_to_refund = ($refund_type === 'partial' && $custom_amount !== null) ? $custom_amount : null;
+
+                if ($refund_type === 'partial' && ($amount_to_refund === null || $amount_to_refund <= 0 || $amount_to_refund >= $order_total)) {
+                    $action_msg  = sprintf('Partial refund amount must be greater than N$ 0.00 and less than order total of N$ %.2f.', $order_total);
                     $action_type = 'error';
                 } else {
-                    update_post_meta($order_id, '_ep_order_payment_status', 'refunded');
-                    update_post_meta($order_id, '_ep_order_refunded_at', current_time('mysql'));
+                    $gw_res = class_exists('EventPass_Finatic_Gateway')
+                        ? EventPass_Finatic_Gateway::process_refund($order_id, $amount_to_refund, $refund_reason)
+                        : new WP_Error('missing_gateway', 'Payment gateway module not loaded.');
 
-                    // Void all issued passes for this order so gate scanner rejects them
-                    $order_tickets = get_posts([
-                        'post_type'      => 'ep_ticket',
-                        'post_status'    => 'publish',
-                        'posts_per_page' => -1,
-                        'meta_query'     => [
-                            'relation' => 'OR',
-                            ['key' => '_ep_ticket_order_id', 'value' => $order_id],
-                            ['key' => '_ep_order_id', 'value' => $order_id],
-                        ],
-                    ]);
-                    foreach ($order_tickets as $tk) {
-                        update_post_meta($tk->ID, '_ep_ticket_status', 'refunded');
-                        update_post_meta($tk->ID, '_ep_status', 'refunded');
+                    if (is_wp_error($gw_res)) {
+                        $action_msg  = 'Refund failed at payment provider: ' . $gw_res->get_error_message();
+                        $action_type = 'error';
+                    } else {
+                        $target_status = $gw_res['target_status'] ?? ($amount_to_refund ? 'partially_refunded' : 'refunded');
+                        update_post_meta($order_id, '_ep_order_payment_status', $target_status);
+                        update_post_meta($order_id, '_ep_order_refunded_at', current_time('mysql'));
+                        update_post_meta($order_id, '_ep_order_refund_reason', $refund_reason);
+
+                        $ord_num = get_post_meta($order_id, '_ep_order_number', true) ?: ('ORD-' . $order_id);
+                        $gw_note = ($gw_res['mode'] === 'live')
+                            ? 'Live Finatic Ref: ' . $gw_res['refund_ref']
+                            : 'Sandbox Ref: ' . $gw_res['refund_ref'] . ' (Test Mode)';
+
+                        if ($target_status === 'partially_refunded') {
+                            $action_msg  = sprintf('Order %s partially refunded (N$ %s) [%s]. Remaining order balance is preserved.', $ord_num, number_format(floatval($gw_res['amount']), 2), $gw_note);
+                            $action_type = 'warning';
+                        } else {
+                            // Full refund: void all issued passes for this order so gate scanner rejects them
+                            $order_tickets = get_posts([
+                                'post_type'      => 'ep_ticket',
+                                'post_status'    => 'publish',
+                                'posts_per_page' => -1,
+                                'meta_query'     => [
+                                    'relation' => 'OR',
+                                    ['key' => '_ep_ticket_order_id', 'value' => $order_id],
+                                    ['key' => '_ep_order_id', 'value' => $order_id],
+                                ],
+                            ]);
+                            foreach ($order_tickets as $tk) {
+                                update_post_meta($tk->ID, '_ep_ticket_status', 'refunded');
+                                update_post_meta($tk->ID, '_ep_status', 'refunded');
+                            }
+                            $action_msg  = sprintf('Order %s fully refunded (N$ %s) [%s] and %d digital pass(es) invalidated.', $ord_num, number_format(floatval($gw_res['amount']), 2), $gw_note, count($order_tickets));
+                            $action_type = 'warning';
+                        }
                     }
-                    $ord_num = get_post_meta($order_id, '_ep_order_number', true) ?: ('ORD-' . $order_id);
-                    $gw_note = ($gw_res['mode'] === 'live')
-                        ? 'Live Finatic Ref: ' . $gw_res['refund_ref']
-                        : 'Sandbox Ref: ' . $gw_res['refund_ref'] . ' (Test Mode)';
-                    $action_msg  = sprintf('Order %s refunded (%s) and %d digital pass(es) invalidated.', $ord_num, $gw_note, count($order_tickets));
-                    $action_type = 'warning';
                 }
             }
         }
@@ -341,7 +361,17 @@ $all_orders = get_posts([
 ]);
 
 foreach ($all_orders as $ord) {
+    $ord_status = get_post_meta($ord->ID, '_ep_order_payment_status', true) ?: 'completed';
+    // SOW Section 7: Only settled/active revenue counts toward gross sales
+    if ($ord_status !== 'completed' && $ord_status !== 'successful' && $ord_status !== 'partially_refunded') {
+        continue;
+    }
+
     $ord_total = floatval(get_post_meta($ord->ID, '_ep_order_total', true));
+    if ($ord_status === 'partially_refunded') {
+        $ref_amt = floatval(get_post_meta($ord->ID, '_ep_order_refunded_amount', true));
+        $ord_total = max(0, $ord_total - $ref_amt);
+    }
     
     // Accurate commission aggregation (checks _ep_order_commission_amount first to preserve historical rate)
     $comm_amount = get_post_meta($ord->ID, '_ep_order_commission_amount', true);
@@ -905,28 +935,35 @@ get_header();
                                                 <span style="background: #FEF2F2; color: #991B1B; padding: 3px 8px; border-radius: 6px; font-size: 0.76rem; font-weight: 800;">
                                                     ✕ Refunded
                                                 </span>
+                                            <?php elseif ($o_stat === 'partially_refunded') : 
+                                                $ref_amt = floatval(get_post_meta($ord->ID, '_ep_order_refunded_amount', true));
+                                            ?>
+                                                <span style="background: #EEF2FF; color: #4338CA; padding: 3px 8px; border-radius: 6px; font-size: 0.76rem; font-weight: 800;" title="Refunded: N$ <?php echo number_format($ref_amt, 2); ?>">
+                                                    ↩ Partial Refund (-N$ <?php echo number_format($ref_amt, 2); ?>)
+                                                </span>
+                                            <?php elseif ($o_stat === 'failed' || $o_stat === 'declined') : ?>
+                                                <span style="background: #FEF2F2; color: #DC2626; padding: 3px 8px; border-radius: 6px; font-size: 0.76rem; font-weight: 800;">
+                                                    ✕ Failed
+                                                </span>
+                                            <?php elseif ($o_stat === 'cancelled') : ?>
+                                                <span style="background: #F1F5F9; color: #475569; padding: 3px 8px; border-radius: 6px; font-size: 0.76rem; font-weight: 800;">
+                                                    ⊘ Cancelled
+                                                </span>
+                                            <?php elseif ($o_stat === 'pending') : ?>
+                                                <span style="background: #FFFBEB; color: #92400E; padding: 3px 8px; border-radius: 6px; font-size: 0.76rem; font-weight: 800;">
+                                                    ⏳ Pending
+                                                </span>
                                             <?php else : ?>
                                                 <span style="background: rgba(16,185,129,0.1); color: #065F46; padding: 3px 8px; border-radius: 6px; font-size: 0.76rem; font-weight: 800;">
-                                                    ✓ Settled
+                                                    ✓ Successful
                                                 </span>
                                             <?php endif; ?>
                                         </td>
                                         <td style="padding: 0.75rem 0.6rem; text-align: right; white-space: nowrap;">
                                             <?php if ($o_stat !== 'refunded') : ?>
-                                                <form method="POST" action="" style="display: inline-block;">
-                                                    <?php wp_nonce_field('ep_admin_action', 'ep_admin_nonce'); ?>
-                                                    <input type="hidden" name="ep_admin_action" value="refund_order">
-                                                    <input type="hidden" name="order_id" value="<?php echo esc_attr($ord->ID); ?>">
-                                                    <button type="button" class="ep-btn ep-btn-sm" style="background: #FEE2E2; color: #DC2626; font-weight: 700; font-size: 0.78rem;" onclick="openAdminConfirmModal(this.form, {
-                                                        title: 'Confirm Refund &amp; Pass Voiding',
-                                                        message: 'Mark order <strong><?php echo esc_js($o_num); ?></strong> (N$ <?php echo number_format($o_tot, 2); ?>) as <strong>Refunded</strong> and void its digital QR passes?',
-                                                        confirmText: '✕ Void &amp; Refund',
-                                                        theme: 'danger',
-                                                        icon: '↩️'
-                                                    });">
-                                                        Refund
-                                                    </button>
-                                                </form>
+                                                <button type="button" class="ep-btn ep-btn-sm" style="background: #FEE2E2; color: #DC2626; font-weight: 700; font-size: 0.78rem;" onclick="openAdminRefundModal('<?php echo esc_js($ord->ID); ?>', '<?php echo esc_js($o_num); ?>', <?php echo floatval($o_tot); ?>)">
+                                                    Refund
+                                                </button>
                                             <?php else : ?>
                                                 <span style="font-size: 0.78rem; color: #94A3B8;">Voided</span>
                                             <?php endif; ?>
@@ -1176,8 +1213,126 @@ document.addEventListener('click', function(e) {
 document.addEventListener('keydown', function(e) {
     if (e.key === 'Escape') {
         closeAdminConfirmModal();
+        closeAdminRefundModal();
     }
 });
+
+let epCurrentOrderTotal = 0;
+
+function openAdminRefundModal(orderId, orderNum, orderTotal) {
+    epCurrentOrderTotal = parseFloat(orderTotal) || 0;
+    document.getElementById('epRefundOrderId').value = orderId;
+    document.getElementById('epRefundOrderNum').textContent = orderNum;
+    document.getElementById('epRefundOrderTotal').textContent = 'N$ ' + epCurrentOrderTotal.toFixed(2);
+    
+    // Reset to full refund by default
+    document.getElementById('refundTypeFull').checked = true;
+    toggleRefundType('full');
+    
+    const modal = document.getElementById('epAdminRefundModal');
+    if (modal) modal.style.display = 'flex';
+}
+
+function closeAdminRefundModal() {
+    const modal = document.getElementById('epAdminRefundModal');
+    if (modal) modal.style.display = 'none';
+}
+
+function toggleRefundType(type) {
+    const group = document.getElementById('epPartialAmountGroup');
+    const input = document.getElementById('epRefundAmountInput');
+    if (type === 'partial') {
+        if (group) group.style.display = 'block';
+        if (input) {
+            input.required = true;
+            input.max = (epCurrentOrderTotal - 0.01).toFixed(2);
+            if (!input.value || parseFloat(input.value) >= epCurrentOrderTotal) {
+                input.value = (epCurrentOrderTotal / 2).toFixed(2);
+            }
+            input.focus();
+        }
+    } else {
+        if (group) group.style.display = 'none';
+        if (input) {
+            input.required = false;
+            input.value = '';
+        }
+    }
+}
+</script>
+
+<!-- Admin Refund Management Modal (Full & Partial Refund Support - SOW Section 7 & 10) -->
+<div id="epAdminRefundModal" style="display: none; position: fixed; inset: 0; background: rgba(6, 14, 32, 0.72); backdrop-filter: blur(6px); z-index: 99999; align-items: center; justify-content: center; padding: 1.5rem;">
+    <div style="background: #ffffff; border-radius: 20px; max-width: 500px; width: 100%; box-shadow: 0 25px 60px rgba(0,0,0,0.35); border: 1px solid var(--ep-slate-200); overflow: hidden; animation: epModalPop 0.22s cubic-bezier(0.16, 1, 0.3, 1);">
+        <form method="POST" action="" id="epRefundForm">
+            <?php wp_nonce_field('ep_admin_action', 'ep_admin_nonce'); ?>
+            <input type="hidden" name="ep_admin_action" value="refund_order">
+            <input type="hidden" name="order_id" id="epRefundOrderId" value="">
+            
+            <div style="padding: 1.75rem 2rem 1.25rem;">
+                <div style="display: flex; align-items: center; gap: 0.75rem; margin-bottom: 0.75rem;">
+                    <div style="width: 44px; height: 44px; border-radius: 50%; background: #FEE2E2; color: #DC2626; display: flex; align-items: center; justify-content: center; font-size: 1.35rem;">
+                        ↩️
+                    </div>
+                    <div>
+                        <span style="font-size: 0.75rem; font-weight: 800; text-transform: uppercase; color: #DC2626; letter-spacing: 0.5px;">SOW 7 Payment Status</span>
+                        <h3 style="font-size: 1.25rem; font-weight: 800; color: var(--ep-navy); margin: 0;">Process Order Refund</h3>
+                    </div>
+                </div>
+
+                <div style="background: var(--ep-slate-50); border: 1px solid var(--ep-slate-200); border-radius: 10px; padding: 0.85rem 1rem; margin-bottom: 1.25rem; font-size: 0.88rem;">
+                    <div style="display: flex; justify-content: space-between; margin-bottom: 0.25rem;">
+                        <span style="color: #64748B;">Order Reference:</span>
+                        <strong id="epRefundOrderNum" style="color: var(--ep-navy); font-family: monospace;">ORD-XXXX</strong>
+                    </div>
+                    <div style="display: flex; justify-content: space-between;">
+                        <span style="color: #64748B;">Total Settled:</span>
+                        <strong id="epRefundOrderTotal" style="color: #047857; font-weight: 800;">N$ 0.00</strong>
+                    </div>
+                </div>
+
+                <!-- Refund Type Selection (SOW 7: Full vs Partial Refund) -->
+                <div style="margin-bottom: 1.15rem;">
+                    <label style="display: block; font-size: 0.85rem; font-weight: 700; color: var(--ep-navy); margin-bottom: 0.5rem;">Refund Type</label>
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
+                        <label style="display: flex; align-items: center; gap: 0.5rem; border: 1px solid var(--ep-slate-200); padding: 0.65rem 0.85rem; border-radius: 8px; cursor: pointer; font-size: 0.85rem; font-weight: 600; background: #fff;" onclick="toggleRefundType('full')">
+                            <input type="radio" name="refund_type" value="full" checked id="refundTypeFull" onchange="toggleRefundType('full')">
+                            <span>Full Refund</span>
+                        </label>
+                        <label style="display: flex; align-items: center; gap: 0.5rem; border: 1px solid var(--ep-slate-200); padding: 0.65rem 0.85rem; border-radius: 8px; cursor: pointer; font-size: 0.85rem; font-weight: 600; background: #fff;" onclick="toggleRefundType('partial')">
+                            <input type="radio" name="refund_type" value="partial" id="refundTypePartial" onchange="toggleRefundType('partial')">
+                            <span>Partial Refund</span>
+                        </label>
+                    </div>
+                </div>
+
+                <!-- Partial Amount Input (Hidden when Full) -->
+                <div id="epPartialAmountGroup" style="display: none; margin-bottom: 1.15rem;">
+                    <label style="display: block; font-size: 0.85rem; font-weight: 700; color: var(--ep-navy); margin-bottom: 0.35rem;">Partial Refund Amount (NAD) *</label>
+                    <div style="position: relative;">
+                        <span style="position: absolute; left: 0.9rem; top: 50%; transform: translateY(-50%); font-weight: 700; color: #64748B;">N$</span>
+                        <input type="number" step="0.01" min="0.01" id="epRefundAmountInput" name="refund_amount" placeholder="0.00" style="width: 100%; padding: 0.65rem 0.9rem 0.65rem 2.5rem; border: 1px solid var(--ep-slate-200); border-radius: 8px; font-size: 0.95rem; font-weight: 700;">
+                    </div>
+                    <small style="color: #64748B; font-size: 0.76rem; display: block; margin-top: 0.25rem;">Status will be updated to "Partially Refunded". Passes remain valid unless separately revoked.</small>
+                </div>
+
+                <div style="margin-bottom: 0.5rem;">
+                    <label style="display: block; font-size: 0.85rem; font-weight: 700; color: var(--ep-navy); margin-bottom: 0.35rem;">Reason / Audit Note</label>
+                    <input type="text" name="refund_reason" placeholder="e.g. Single ticket cancellation / customer request" style="width: 100%; padding: 0.65rem 0.9rem; border: 1px solid var(--ep-slate-200); border-radius: 8px; font-size: 0.88rem;">
+                </div>
+            </div>
+
+            <div style="padding: 1.25rem 2rem 1.75rem; background: #F8FAFC; border-top: 1px solid #E2E8F0; display: flex; gap: 0.75rem; justify-content: flex-end;">
+                <button type="button" onclick="closeAdminRefundModal()" class="ep-btn ep-btn-sm" style="background: #ffffff; color: #475569; border: 1px solid #CBD5E1; font-weight: 600; padding: 0.6rem 1.35rem; border-radius: 8px; cursor: pointer;">
+                    Cancel
+                </button>
+                <button type="submit" class="ep-btn ep-btn-sm" style="background: #DC2626; color: #ffffff; font-weight: 700; padding: 0.6rem 1.6rem; border-radius: 8px; border: none; cursor: pointer; box-shadow: 0 4px 14px rgba(220,38,38,0.3);">
+                    Execute Refund &rarr;
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
 </script>
 
 <?php

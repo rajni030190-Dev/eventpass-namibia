@@ -262,6 +262,47 @@ class EventPass_Finatic_Gateway {
                 'message'  => 'Order cancellation confirmed. Reserved inventory released.',
                 'order_id' => $order_id
             ];
+        } elseif ($status === 'REFUNDED') {
+            update_post_meta($order_id, '_ep_order_payment_status', 'refunded');
+            update_post_meta($order_id, '_ep_order_refunded_at', current_time('mysql'));
+            update_post_meta($order_id, '_ep_order_refund_type', 'full');
+            
+            // Invalidate tickets
+            $tickets = get_posts([
+                'post_type'      => 'ep_ticket',
+                'post_status'    => 'publish',
+                'posts_per_page' => -1,
+                'meta_query'     => [
+                    'relation' => 'OR',
+                    ['key' => '_ep_ticket_order_id', 'value' => $order_id],
+                    ['key' => '_ep_order_id', 'value' => $order_id],
+                ],
+            ]);
+            foreach ($tickets as $t) {
+                update_post_meta($t->ID, '_ep_ticket_status', 'refunded');
+                update_post_meta($t->ID, '_ep_status', 'refunded');
+            }
+            delete_transient($lock_key);
+
+            return [
+                'status'   => 200,
+                'message'  => 'Full order refund processed and tickets invalidated.',
+                'order_id' => $order_id
+            ];
+        } elseif ($status === 'PARTIALLY_REFUNDED' || $status === 'PARTIAL_REFUND') {
+            $refund_amount = floatval($amount > 0 ? $amount : get_post_meta($order_id, '_ep_order_total', true));
+            update_post_meta($order_id, '_ep_order_payment_status', 'partially_refunded');
+            update_post_meta($order_id, '_ep_order_refunded_amount', $refund_amount);
+            update_post_meta($order_id, '_ep_order_refund_type', 'partial');
+            update_post_meta($order_id, '_ep_order_refunded_at', current_time('mysql'));
+            delete_transient($lock_key);
+
+            return [
+                'status'   => 200,
+                'message'  => 'Partial order refund recorded.',
+                'order_id' => $order_id,
+                'amount'   => $refund_amount
+            ];
         }
 
         delete_transient($lock_key);
@@ -288,21 +329,27 @@ class EventPass_Finatic_Gateway {
             return new WP_Error('already_refunded', __('This order has already been refunded.', 'eventpass-core'));
         }
 
-        $total      = ($amount !== null) ? floatval($amount) : floatval(get_post_meta($order_id, '_ep_order_total', true));
-        $amount_str = number_format($total, 2, '.', '');
-        $txn_id     = get_post_meta($order_id, '_ep_order_txn_id', true) ?: ('TXN-' . $order_id);
+        $order_total = floatval(get_post_meta($order_id, '_ep_order_total', true));
+        $total       = ($amount !== null && floatval($amount) > 0) ? floatval($amount) : $order_total;
+        $amount_str  = number_format($total, 2, '.', '');
+        $txn_id      = get_post_meta($order_id, '_ep_order_txn_id', true) ?: ('TXN-' . $order_id);
+        $is_partial  = ($total < $order_total);
 
         if (self::is_test_mode()) {
             // Sandbox / Staging simulation: live merchant credentials not provisioned
             $refund_ref = 'RFN-SANDBOX-' . strtoupper(substr(md5(uniqid((string)$order_id, true)), 0, 8));
             update_post_meta($order_id, '_ep_order_refund_txn_id', $refund_ref);
             update_post_meta($order_id, '_ep_order_refund_mode', 'sandbox');
+            update_post_meta($order_id, '_ep_order_refunded_amount', $total);
+            update_post_meta($order_id, '_ep_order_refund_type', $is_partial ? 'partial' : 'full');
             return [
-                'success'    => true,
-                'mode'       => 'sandbox',
-                'refund_ref' => $refund_ref,
-                'amount'     => $amount_str,
-                'message'    => 'Processed in Finatic Sandbox Mode (live merchant API keys required for real bank settlement).',
+                'success'       => true,
+                'mode'          => 'sandbox',
+                'refund_ref'    => $refund_ref,
+                'amount'        => $amount_str,
+                'is_partial'    => $is_partial,
+                'target_status' => $is_partial ? 'partially_refunded' : 'refunded',
+                'message'       => 'Processed in Finatic Sandbox Mode (live merchant API keys required for real bank settlement).',
             ];
         }
 
@@ -347,13 +394,17 @@ class EventPass_Finatic_Gateway {
         $refund_ref = sanitize_text_field($body['refund_id'] ?? ('RFN-LIVE-' . $order_id));
         update_post_meta($order_id, '_ep_order_refund_txn_id', $refund_ref);
         update_post_meta($order_id, '_ep_order_refund_mode', 'live');
+        update_post_meta($order_id, '_ep_order_refunded_amount', $total);
+        update_post_meta($order_id, '_ep_order_refund_type', $is_partial ? 'partial' : 'full');
 
         return [
-            'success'    => true,
-            'mode'       => 'live',
-            'refund_ref' => $refund_ref,
-            'amount'     => $amount_str,
-            'message'    => 'Refund settled via Finatic Live Gateway.',
+            'success'       => true,
+            'mode'          => 'live',
+            'refund_ref'    => $refund_ref,
+            'amount'        => $amount_str,
+            'is_partial'    => $is_partial,
+            'target_status' => $is_partial ? 'partially_refunded' : 'refunded',
+            'message'       => 'Refund settled via Finatic Live Gateway.',
         ];
     }
 }
