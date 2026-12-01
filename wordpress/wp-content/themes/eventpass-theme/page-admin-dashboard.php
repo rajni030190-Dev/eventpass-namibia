@@ -521,7 +521,7 @@ get_header();
             </div>
         </div>
 
-        <!-- Platform Commissions (7.5%) -->
+        <!-- Platform Commissions -->
         <div style="background: #fff; border: 1px solid var(--ep-slate-200); border-radius: 14px; padding: 1.5rem; box-shadow: var(--ep-shadow-sm); border-top: 4px solid #10B981;">
             <div style="font-size: 0.8rem; font-weight: 800; color: #64748B; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 0.5rem;">
                 Platform Commission Earned
@@ -530,7 +530,7 @@ get_header();
                 N$ <?php echo number_format($total_commission, 2); ?>
             </div>
             <div style="font-size: 0.82rem; color: #64748B; margin-top: 0.4rem; font-weight: 600;">
-                7.5% SOW Marketplace Revenue
+                <?php echo number_format(floatval(get_option('ep_default_commission_rate', 5.0)), 2); ?>% Current SOW Rate
             </div>
         </div>
 
@@ -909,7 +909,9 @@ get_header();
                                     $o_stat  = get_post_meta($ord->ID, '_ep_order_payment_status', true) ?: 'completed';
                                     $o_com   = floatval(get_post_meta($ord->ID, '_ep_order_commission_amount', true) ?: get_post_meta($ord->ID, '_ep_order_commission', true));
                                     if ($o_com <= 0 && $o_tot > 0) {
-                                        $o_com = round($o_tot * (floatval(get_option('ep_default_commission_rate', 7.5)) / 100), 2);
+                                        $saved_rate = get_post_meta($ord->ID, '_ep_order_commission_rate', true);
+                                        $fallback_rate = ($saved_rate !== '' && is_numeric($saved_rate)) ? floatval($saved_rate) : floatval(get_option('ep_default_commission_rate', 5.0));
+                                        $o_com = round($o_tot * ($fallback_rate / 100), 2);
                                     }
                                 ?>
                                     <tr class="admin-order-row" style="border-bottom: 1px solid var(--ep-slate-200);">
