@@ -131,9 +131,9 @@ HTML;
         if (!$order) return false;
 
         // Security requirement: Never send paid ticket before payment is genuinely verified
-        $order_post_status = $order->post_status;
-        $order_meta_status = get_post_meta($order_id, '_ep_order_status', true);
-        if ($order_post_status !== 'publish' && $order_meta_status !== 'completed' && $order_meta_status !== 'settled') {
+        $order_post_status    = $order->post_status;
+        $order_payment_status = strtolower((string) get_post_meta($order_id, '_ep_order_payment_status', true));
+        if ($order_post_status !== 'publish' || !in_array($order_payment_status, ['completed', 'successful', 'settled'], true)) {
             return false;
         }
 
@@ -403,13 +403,15 @@ HTML;
         if (!$app || $app->post_type !== 'ep_organizer_app') return;
 
         $org_email = get_post_meta($app_id, '_ep_org_email', true);
-        $org_name  = get_post_meta($app_id, '_ep_org_name', true) ?: $app->post_title;
-        $contact   = get_post_meta($app_id, '_ep_org_contact', true);
+        $org_name_raw = get_post_meta($app_id, '_ep_org_name', true) ?: $app->post_title;
+        $org_name  = esc_html($org_name_raw);
+        $contact   = esc_html(get_post_meta($app_id, '_ep_org_contact', true));
+        $org_email_esc = esc_html($org_email);
 
         if ($status === 'approved') {
-            $subject = "Organiser Application Approved: Welcome to EventPass Namibia";
-            $dash_url = home_url('/organiser-dashboard');
-            $login_url = home_url('/login');
+            $subject   = "Organiser Application Approved: Welcome to EventPass Namibia";
+            $dash_url  = esc_url(home_url('/organiser-dashboard'));
+            $login_url = esc_url(home_url('/login'));
 
             $creds_html = '';
             if (!empty($credentials['temp_password']) && !empty($credentials['username'])) {
@@ -418,7 +420,7 @@ HTML;
                 $creds_html = <<<HTML
 <div style="background:#F1F5F9; border:1px solid #CBD5E1; border-radius:8px; padding:14px; margin:16px 0;">
     <strong style="color:#0B1B3D; display:block; margin-bottom:6px;">Your Dedicated Organiser Login Credentials:</strong>
-    <p style="margin:2px 0;"><strong>Username / Email:</strong> <code>{$u_name}</code> ({$org_email})</p>
+    <p style="margin:2px 0;"><strong>Username / Email:</strong> <code>{$u_name}</code> ({$org_email_esc})</p>
     <p style="margin:2px 0;"><strong>Temporary Password:</strong> <code>{$u_pass}</code></p>
     <p style="margin:6px 0 0; font-size:12px; color:#64748B;">Please sign in at <a href="{$login_url}">{$login_url}</a> and update your password.</p>
 </div>
@@ -434,7 +436,7 @@ HTML;
 HTML;
             self::send_email($org_email, $subject, $body, 'organiser_approved');
         } elseif ($status === 'rejected') {
-            $subject = "Organiser Application Status Update: {$org_name}";
+            $subject = "Organiser Application Status Update: {$org_name_raw}";
             $body = <<<HTML
 <p>Dear <strong>{$contact}</strong> ({$org_name}),</p>
 <p>Thank you for your interest in EventPass Namibia. After reviewing your submission, our team requires additional business verification or documentation before activating your account.</p>

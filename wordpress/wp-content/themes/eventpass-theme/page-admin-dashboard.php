@@ -123,7 +123,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_admin_nonce'])) {
                             $i++;
                         }
 
-                        $generated_pass = wp_generate_password(12, true, false);
+                        // Generate strong temporary password without HTML-significant chars (&, <, >, ", ')
+                        $generated_pass = wp_generate_password(14, false, false);
                         $parts = explode(' ', $contact, 2);
                         $first_name = $parts[0] ?? $org_name;
                         $last_name  = $parts[1] ?? '';
@@ -367,20 +368,23 @@ foreach ($all_orders as $ord) {
         continue;
     }
 
-    $ord_total = floatval(get_post_meta($ord->ID, '_ep_order_total', true));
+    $orig_total = floatval(get_post_meta($ord->ID, '_ep_order_total', true));
+    $ord_total  = $orig_total;
+    $ratio      = 1.0;
     if ($ord_status === 'partially_refunded') {
-        $ref_amt = floatval(get_post_meta($ord->ID, '_ep_order_refunded_amount', true));
-        $ord_total = max(0, $ord_total - $ref_amt);
+        $ref_amt   = floatval(get_post_meta($ord->ID, '_ep_order_refunded_amount', true));
+        $ord_total = max(0, $orig_total - $ref_amt);
+        $ratio     = ($orig_total > 0) ? ($ord_total / $orig_total) : 0.0;
     }
     
     // Accurate commission aggregation (checks _ep_order_commission_amount first to preserve historical rate)
     $comm_amount = get_post_meta($ord->ID, '_ep_order_commission_amount', true);
     if ($comm_amount !== '' && is_numeric($comm_amount)) {
-        $comm = floatval($comm_amount);
+        $comm = round(floatval($comm_amount) * $ratio, 2);
     } else {
         $legacy_comm = get_post_meta($ord->ID, '_ep_order_commission', true);
         if ($legacy_comm !== '' && is_numeric($legacy_comm)) {
-            $comm = floatval($legacy_comm);
+            $comm = round(floatval($legacy_comm) * $ratio, 2);
         } else {
             $saved_rate = get_post_meta($ord->ID, '_ep_order_commission_rate', true);
             $rate = ($saved_rate !== '' && is_numeric($saved_rate)) ? floatval($saved_rate) : 5.0;

@@ -64,6 +64,14 @@ define( 'SECURE_AUTH_SALT', ep_env('SECURE_AUTH_SALT') );
 define( 'LOGGED_IN_SALT',   ep_env('LOGGED_IN_SALT') );
 define( 'NONCE_SALT',       ep_env('NONCE_SALT') );
 
+// ** Fail closed if critical secrets/salts are missing ** //
+foreach ( ['DB_NAME', 'DB_USER', 'AUTH_KEY', 'SECURE_AUTH_KEY', 'LOGGED_IN_KEY', 'NONCE_KEY', 'AUTH_SALT', 'SECURE_AUTH_SALT', 'LOGGED_IN_SALT', 'NONCE_SALT'] as $ep_req_const ) {
+    if ( ! defined( $ep_req_const ) || constant( $ep_req_const ) === '' ) {
+        http_response_code( 500 );
+        exit( 'Configuration error: missing required environment secret (' . $ep_req_const . ').' );
+    }
+}
+
 // ** Database Table prefix ** //
 $table_prefix = 'wp_';
 
@@ -74,9 +82,9 @@ define( 'WP_SITEURL', ep_env('WP_SITEURL', 'http://localhost:8080') );
 // ** File System Method ** //
 define( 'FS_METHOD', 'direct' );
 
-// ** Debugging Mode ** //
-define( 'WP_DEBUG', filter_var(ep_env('WP_DEBUG', 'true'), FILTER_VALIDATE_BOOLEAN) );
-define( 'WP_DEBUG_LOG', filter_var(ep_env('WP_DEBUG_LOG', 'true'), FILTER_VALIDATE_BOOLEAN) );
+// ** Debugging Mode (off by default; enable explicitly via .env in local dev only) ** //
+define( 'WP_DEBUG', filter_var(ep_env('WP_DEBUG', 'false'), FILTER_VALIDATE_BOOLEAN) );
+define( 'WP_DEBUG_LOG', filter_var(ep_env('WP_DEBUG_LOG', 'false'), FILTER_VALIDATE_BOOLEAN) );
 define( 'WP_DEBUG_DISPLAY', false );
 @ini_set( 'display_errors', 0 );
 

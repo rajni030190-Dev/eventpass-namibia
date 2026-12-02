@@ -218,21 +218,26 @@ class EventPass_Payout_Engine {
             $status = get_post_meta($ord->ID, '_ep_order_payment_status', true);
             if ($status !== 'completed' && $status !== 'successful' && $status !== 'partially_refunded') continue;
 
-            $total = floatval(get_post_meta($ord->ID, '_ep_order_total', true));
-            if ($status === 'partially_refunded') {
-                $ref_amt = floatval(get_post_meta($ord->ID, '_ep_order_refunded_amount', true));
-                $total = max(0, $total - $ref_amt);
-            }
-            $comm  = floatval(get_post_meta($ord->ID, '_ep_order_commission_amount', true));
-            $net   = floatval(get_post_meta($ord->ID, '_ep_order_net_payout', true));
-            if ($comm <= 0 && $total > 0) {
+            $orig_total = floatval(get_post_meta($ord->ID, '_ep_order_total', true));
+            $total      = $orig_total;
+            $comm       = floatval(get_post_meta($ord->ID, '_ep_order_commission_amount', true));
+            $net        = floatval(get_post_meta($ord->ID, '_ep_order_net_payout', true));
+            if ($comm <= 0 && $orig_total > 0) {
                 // SOW: Preserve historical commission rate stamped on order record
                 $ord_rate = get_post_meta($ord->ID, '_ep_order_commission_rate', true);
                 $rate = ($ord_rate !== '' && is_numeric($ord_rate))
                     ? floatval($ord_rate)
                     : EventPass_Commission_Engine::get_platform_commission_rate(get_post_meta($ord->ID, '_ep_order_event_id', true));
-                $comm = round($total * ($rate / 100), 2);
-                $net  = $total - $comm;
+                $comm = round($orig_total * ($rate / 100), 2);
+                $net  = $orig_total - $comm;
+            }
+
+            if ($status === 'partially_refunded') {
+                $ref_amt = floatval(get_post_meta($ord->ID, '_ep_order_refunded_amount', true));
+                $total   = max(0, $orig_total - $ref_amt);
+                $ratio   = ($orig_total > 0) ? ($total / $orig_total) : 0;
+                $comm    = round($comm * $ratio, 2);
+                $net     = round($net * $ratio, 2);
             }
 
             $items = get_post_meta($ord->ID, '_ep_order_items', true);
@@ -595,11 +600,21 @@ class EventPass_Payout_Engine {
                 ? floatval($ord_rate)
                 : EventPass_Commission_Engine::get_platform_commission_rate($ev_id);
 
+            // Adjust line amounts for refunded / partially_refunded / failed / cancelled orders
+            $rev_ratio = 1.0;
+            if (in_array($status, ['refunded', 'failed', 'declined', 'cancelled', 'pending'], true)) {
+                $rev_ratio = 0.0;
+            } elseif ($status === 'partially_refunded') {
+                $orig_tot  = floatval(get_post_meta($ord->ID, '_ep_order_total', true));
+                $ref_amt   = floatval(get_post_meta($ord->ID, '_ep_order_refunded_amount', true));
+                $rev_ratio = ($orig_tot > 0) ? max(0, ($orig_tot - $ref_amt) / $orig_tot) : 0.0;
+            }
+
             if (is_array($items)) {
                 foreach ($items as $it) {
                     $qty   = intval($it['quantity'] ?? 1);
                     $price = floatval($it['unit_price'] ?? 0);
-                    $line  = $qty * $price;
+                    $line  = round(($qty * $price) * $rev_ratio, 2);
                     $comm  = round($line * ($comm_rate / 100), 2);
                     $net   = $line - $comm;
 

@@ -354,18 +354,29 @@ class EventPass_Finatic_Gateway {
             return new WP_Error('already_refunded', __('This order has already been refunded.', 'eventpass-core'));
         }
 
-        $order_total = floatval(get_post_meta($order_id, '_ep_order_total', true));
-        $total       = ($amount !== null && floatval($amount) > 0) ? floatval($amount) : $order_total;
-        $amount_str  = number_format($total, 2, '.', '');
-        $txn_id      = get_post_meta($order_id, '_ep_order_txn_id', true) ?: ('TXN-' . $order_id);
-        $is_partial  = ($total < $order_total);
+        $order_total          = floatval(get_post_meta($order_id, '_ep_order_total', true));
+        $already_refunded     = floatval(get_post_meta($order_id, '_ep_order_refunded_amount', true));
+        $remaining_refundable = max(0, round($order_total - $already_refunded, 2));
+        if ($remaining_refundable <= 0) {
+            return new WP_Error('already_refunded', __('This order has no remaining refundable balance.', 'eventpass-core'));
+        }
+
+        $total = ($amount !== null && floatval($amount) > 0) ? round(floatval($amount), 2) : $remaining_refundable;
+        if ($total > $remaining_refundable) {
+            return new WP_Error('refund_exceeds_balance', sprintf(__('Refund amount (N$ %.2f) exceeds remaining refundable balance (N$ %.2f).', 'eventpass-core'), $total, $remaining_refundable));
+        }
+
+        $new_cumulative = round($already_refunded + $total, 2);
+        $amount_str     = number_format($total, 2, '.', '');
+        $txn_id         = get_post_meta($order_id, '_ep_order_txn_id', true) ?: ('TXN-' . $order_id);
+        $is_partial     = ($new_cumulative < round($order_total, 2));
 
         if (self::is_test_mode()) {
             // Sandbox / Staging simulation: live merchant credentials not provisioned
             $refund_ref = 'RFN-SANDBOX-' . strtoupper(substr(md5(uniqid((string)$order_id, true)), 0, 8));
             update_post_meta($order_id, '_ep_order_refund_txn_id', $refund_ref);
             update_post_meta($order_id, '_ep_order_refund_mode', 'sandbox');
-            update_post_meta($order_id, '_ep_order_refunded_amount', $total);
+            update_post_meta($order_id, '_ep_order_refunded_amount', $new_cumulative);
             update_post_meta($order_id, '_ep_order_refund_type', $is_partial ? 'partial' : 'full');
             return [
                 'success'       => true,
@@ -422,7 +433,7 @@ class EventPass_Finatic_Gateway {
         $refund_ref = sanitize_text_field($body['refund_id'] ?? ('RFN-LIVE-' . $order_id));
         update_post_meta($order_id, '_ep_order_refund_txn_id', $refund_ref);
         update_post_meta($order_id, '_ep_order_refund_mode', 'live');
-        update_post_meta($order_id, '_ep_order_refunded_amount', $total);
+        update_post_meta($order_id, '_ep_order_refunded_amount', $new_cumulative);
         update_post_meta($order_id, '_ep_order_refund_type', $is_partial ? 'partial' : 'full');
 
         return [

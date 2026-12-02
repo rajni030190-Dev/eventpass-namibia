@@ -178,12 +178,21 @@ class EventPass_Brevo_Mailer {
         $phpmailer->SMTPDebug   = 0; // Never echo debug output to browser
         $phpmailer->CharSet     = 'UTF-8';
 
-        // Ensure Windows PHP OpenSSL connects securely without certificate bundle path failures
-        $phpmailer->SMTPOptions = [
+        // Enforce strict TLS certificate verification in staging/production; allow local dev override only on localhost
+        $is_local_host = in_array($_SERVER['HTTP_HOST'] ?? '', ['localhost', 'localhost:8080', '127.0.0.1:8080'], true)
+            || (function_exists('wp_get_environment_type') && wp_get_environment_type() === 'local');
+
+        $phpmailer->SMTPOptions = $is_local_host ? [
             'ssl' => [
                 'verify_peer'       => false,
                 'verify_peer_name'  => false,
                 'allow_self_signed' => true,
+            ],
+        ] : [
+            'ssl' => [
+                'verify_peer'       => true,
+                'verify_peer_name'  => true,
+                'allow_self_signed' => false,
             ],
         ];
 

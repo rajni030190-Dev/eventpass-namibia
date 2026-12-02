@@ -6,6 +6,13 @@ $root = __DIR__;
 $path = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
 $file = $root . $path;
 
+// Block direct HTTP access to sensitive dotfiles, configs, and debug logs
+$base = basename($path);
+if ($base !== '' && ($base[0] === '.' || in_array(strtolower($base), ['wp-config.php', 'php.ini', 'debug.log'], true))) {
+    http_response_code(403);
+    exit('Forbidden');
+}
+
 if ($path !== '/' && file_exists($file) && !is_dir($file)) {
     return false; // Serve static file directly
 }
