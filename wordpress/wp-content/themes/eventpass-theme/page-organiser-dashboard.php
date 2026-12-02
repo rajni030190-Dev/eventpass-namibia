@@ -695,7 +695,7 @@ get_header();
                     <svg width="16" height="16" fill="currentColor" viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
                     <span>Create Event</span>
                 </button>
-                <a href="<?php echo esc_url(admin_url('admin-post.php?action=ep_export_sales_csv')); ?>" class="ep-btn ep-btn-outline ep-btn-sm" style="color: #fff; border-color: rgba(255,255,255,0.4); background: rgba(255,255,255,0.08);">
+                <a href="<?php echo esc_url(admin_url('admin-post.php?action=ep_export_sales_csv&nonce=' . wp_create_nonce('ep_export_sales'))); ?>" class="ep-btn ep-btn-outline ep-btn-sm" style="color: #fff; border-color: rgba(255,255,255,0.4); background: rgba(255,255,255,0.08);">
                     <span>📥 Export Sales CSV</span>
                 </a>
                 <a href="<?php echo esc_url(home_url('/gate-scanner')); ?>" class="ep-btn ep-btn-secondary ep-btn-sm">

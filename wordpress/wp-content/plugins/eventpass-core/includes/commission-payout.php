@@ -474,6 +474,12 @@ class EventPass_Payout_Engine {
             wp_die('Unauthorized: You must be logged in to export sales reports.', 'Access Denied', ['response' => 401]);
         }
 
+        // CSRF Protection: Require valid export nonce
+        $nonce = sanitize_text_field($_REQUEST['nonce'] ?? ($_REQUEST['_wpnonce'] ?? ''));
+        if (empty($nonce) || !wp_verify_nonce($nonce, 'ep_export_sales')) {
+            wp_die('Security verification failed: Invalid or missing export nonce.', 'Access Denied', ['response' => 403]);
+        }
+
         $current_user = wp_get_current_user();
         $is_admin = current_user_can('manage_options');
         $is_organiser = in_array('event_organiser', (array)$current_user->roles) || in_array('ep_organiser', (array)$current_user->roles) || current_user_can('view_event_sales');
