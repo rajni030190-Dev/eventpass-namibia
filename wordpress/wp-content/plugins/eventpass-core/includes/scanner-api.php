@@ -30,11 +30,13 @@ function eventpass_scanner_permission_check(WP_REST_Request $request) {
     }
 
     $event_id = intval($request->get_param('event_id'));
-    if ($event_id > 0) {
-        $author_id = intval(get_post_field('post_author', $event_id));
-        if ($author_id !== $user->ID) {
-            return new WP_Error('rest_forbidden', __('You can only manage gate check-in for your own events.', 'eventpass-core'), ['status' => 403]);
-        }
+    if ($event_id <= 0 || get_post_type($event_id) !== 'ep_event') {
+        return new WP_Error('rest_forbidden', __('A valid event_id is required for Gate Scanner access.', 'eventpass-core'), ['status' => 403]);
+    }
+
+    $author_id = intval(get_post_field('post_author', $event_id));
+    if ($author_id !== $user->ID) {
+        return new WP_Error('rest_forbidden', __('You can only manage gate check-in for your own events.', 'eventpass-core'), ['status' => 403]);
     }
     return true;
 }
@@ -197,8 +199,18 @@ function eventpass_validate_ticket_scan($code, $event_id = 0) {
     $ticket = $tickets[0];
     $ticket_id = $ticket->ID;
 
-    // Check Event Association
+    // Check Event Association & Ownership (defense-in-depth against cross-event scanning)
     $ticket_event_id = intval(get_post_meta($ticket_id, '_ep_ticket_event_id', true) ?: get_post_meta($ticket_id, '_ep_event_id', true));
+    if (!current_user_can('manage_options')) {
+        if ($event_id <= 0 || $ticket_event_id <= 0 || intval(get_post_field('post_author', $ticket_event_id)) !== get_current_user_id()) {
+            return [
+                'result'   => 'forbidden',
+                'title'    => 'UNAUTHORIZED EVENT ACCESS',
+                'message'  => 'You are not authorized to scan tickets for this event.',
+                'severity' => 'danger'
+            ];
+        }
+    }
     if ($event_id > 0 && $ticket_event_id > 0 && $ticket_event_id !== $event_id) {
         $actual_event_title = get_the_title($ticket_event_id) ?: "Event #{$ticket_event_id}";
         return [
@@ -318,12 +330,24 @@ function eventpass_get_gate_attendance_stats($event_id = 0) {
     ];
 }
 
-// Authenticated AJAX Fallback Hook
+// Authenticated AJAX Fallback Hook (POST + Nonce + Event Ownership enforced)
 add_action('wp_ajax_eventpass_scan_ticket', function () {
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        wp_send_json_error(['message' => 'Method not allowed'], 405);
+    }
+    $nonce = $_SERVER['HTTP_X_WP_NONCE'] ?? ($_POST['_wpnonce'] ?? '');
+    if (empty($nonce) || !wp_verify_nonce($nonce, 'wp_rest')) {
+        wp_send_json_error(['message' => 'Invalid security nonce'], 403);
+    }
     if (!current_user_can('manage_options') && !current_user_can('edit_ep_events')) {
         wp_send_json_error(['message' => 'Unauthorized'], 403);
     }
-    $code     = sanitize_text_field($_REQUEST['code'] ?? '');
-    $event_id = intval($_REQUEST['event_id'] ?? 0);
+    $code     = strtoupper(sanitize_text_field($_POST['code'] ?? ''));
+    $event_id = intval($_POST['event_id'] ?? 0);
+    if (!current_user_can('manage_options')) {
+        if ($event_id <= 0 || intval(get_post_field('post_author', $event_id)) !== get_current_user_id()) {
+            wp_send_json_error(['message' => 'You can only scan tickets for your own events.'], 403);
+        }
+    }
     wp_send_json(eventpass_validate_ticket_scan($code, $event_id));
 });
