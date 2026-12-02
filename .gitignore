@@ -13,6 +13,11 @@ $RECYCLE.BIN/
 *.sublime-project
 *.sublime-workspace
 
+# Environment variables & secrets (never commit .env)
+.env
+.env.*
+!.env.example
+
 # Temporary Logs
 debug.log
 wordpress/wp-content/debug.log

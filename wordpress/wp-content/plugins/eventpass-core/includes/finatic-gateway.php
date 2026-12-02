@@ -18,33 +18,45 @@ class EventPass_Finatic_Gateway {
     const GATEWAY_ID = 'finatic';
 
     /**
-     * Retrieve Merchant ID
+     * Retrieve Merchant ID from constant, environment variable, or DB option
      */
     public static function get_merchant_id() {
         if (defined('FINATIC_MERCHANT_ID') && !empty(FINATIC_MERCHANT_ID)) {
             return FINATIC_MERCHANT_ID;
         }
-        return get_option('_ep_finatic_merchant_id', 'EP_NAM_MCH_DEMO');
+        $env_val = getenv('FINATIC_MERCHANT_ID');
+        if ($env_val !== false && $env_val !== '') {
+            return $env_val;
+        }
+        return (string) get_option('_ep_finatic_merchant_id', '');
     }
 
     /**
-     * Retrieve Public API Key
+     * Retrieve Public API Key from constant, environment variable, or DB option
      */
     public static function get_api_key() {
         if (defined('FINATIC_API_KEY') && !empty(FINATIC_API_KEY)) {
             return FINATIC_API_KEY;
         }
-        return get_option('_ep_finatic_api_key', 'fin_pk_live_namibia_2026');
+        $env_val = getenv('FINATIC_API_KEY');
+        if ($env_val !== false && $env_val !== '') {
+            return $env_val;
+        }
+        return (string) get_option('_ep_finatic_api_key', '');
     }
 
     /**
-     * Retrieve Secret HMAC Key
+     * Retrieve Secret HMAC Key from constant, environment variable, or DB option
      */
     public static function get_secret_key() {
         if (defined('FINATIC_SECRET_KEY') && !empty(FINATIC_SECRET_KEY)) {
             return FINATIC_SECRET_KEY;
         }
-        return get_option('_ep_finatic_secret_key', 'fin_sk_secret_namibia_hmac_2026');
+        $env_val = getenv('FINATIC_SECRET_KEY');
+        if ($env_val !== false && $env_val !== '') {
+            return $env_val;
+        }
+        return (string) get_option('_ep_finatic_secret_key', '');
     }
 
     /**
@@ -52,6 +64,10 @@ class EventPass_Finatic_Gateway {
      */
     public static function is_test_mode() {
         if (defined('FINATIC_LIVE_MODE') && FINATIC_LIVE_MODE) {
+            return false;
+        }
+        $env_live = getenv('FINATIC_LIVE_MODE');
+        if ($env_live !== false && filter_var($env_live, FILTER_VALIDATE_BOOLEAN)) {
             return false;
         }
         return get_option('_ep_finatic_test_mode', 'yes') === 'yes';
@@ -86,6 +102,12 @@ class EventPass_Finatic_Gateway {
 
         $merchant_id = self::get_merchant_id();
         $secret_key  = self::get_secret_key();
+        if (empty($merchant_id) || empty($secret_key)) {
+            return [
+                'success' => false,
+                'message' => __('Finatic payment gateway credentials are not configured. Set FINATIC_MERCHANT_ID and FINATIC_SECRET_KEY.', 'eventpass-core')
+            ];
+        }
         $total       = floatval(get_post_meta($order_id, '_ep_order_total', true));
         $amount_str  = number_format($total, 2, '.', '');
         $timestamp   = time();
@@ -174,6 +196,9 @@ class EventPass_Finatic_Gateway {
 
         // 2. Cryptographic HMAC-SHA256 Signature Validation
         $secret_key = self::get_secret_key();
+        if (empty($secret_key)) {
+            return ['status' => 500, 'error' => 'Webhook verification unavailable: Finatic secret key is not configured'];
+        }
         $expected_sig_payload = "{$merchant_id}|{$order_id}|{$amount}|{$timestamp}";
         $expected_signature   = hash_hmac('sha256', $expected_sig_payload, $secret_key);
 
@@ -357,6 +382,9 @@ class EventPass_Finatic_Gateway {
         $merchant_id = self::get_merchant_id();
         $api_key     = self::get_api_key();
         $secret_key  = self::get_secret_key();
+        if (empty($merchant_id) || empty($api_key) || empty($secret_key)) {
+            return new WP_Error('missing_credentials', __('Finatic live gateway credentials are not configured.', 'eventpass-core'));
+        }
         $timestamp   = time();
         $sig_payload = "{$merchant_id}|{$order_id}|{$txn_id}|{$amount_str}|{$timestamp}";
         $signature   = hash_hmac('sha256', $sig_payload, $secret_key);

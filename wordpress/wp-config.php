@@ -1,40 +1,82 @@
 <?php
 /**
  * EventPass Namibia - WordPress Configuration
- * Standardized WordPress Core Architecture
+ * Standardized WordPress Core Architecture (Environment-Driven Secrets)
  */
 
-// ** Database settings - EventPass Namibia ** //
-define( 'DB_NAME', 'eventpass_namibia' );
-define( 'DB_USER', 'root' );
-define( 'DB_PASSWORD', 'Email99!' );
-define( 'DB_HOST', '127.0.0.1:3306' );
+// Load environment variables from .env (project root or web root) if present
+(function () {
+    $env_paths = [
+        dirname(__DIR__) . '/.env',
+        __DIR__ . '/.env',
+    ];
+    foreach ($env_paths as $env_file) {
+        if (!is_file($env_file) || !is_readable($env_file)) {
+            continue;
+        }
+        $lines = file($env_file, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+        if (!is_array($lines)) {
+            continue;
+        }
+        foreach ($lines as $line) {
+            $trimmed = trim($line);
+            if ($trimmed === '' || $trimmed[0] === '#' || strpos($trimmed, '=') === false) {
+                continue;
+            }
+            list($key, $val) = explode('=', $trimmed, 2);
+            $key = trim($key);
+            $val = trim($val);
+            if (strlen($val) >= 2 && (($val[0] === '"' && substr($val, -1) === '"') || ($val[0] === "'" && substr($val, -1) === "'"))) {
+                $val = substr($val, 1, -1);
+            }
+            if ($key !== '' && getenv($key) === false) {
+                putenv("{$key}={$val}");
+                $_ENV[$key] = $val;
+            }
+        }
+        break;
+    }
+})();
+
+// Helper for reading environment variables with optional non-secret default
+if (!function_exists('ep_env')) {
+    function ep_env($key, $default = '') {
+        $val = getenv($key);
+        return ($val !== false && $val !== '') ? $val : $default;
+    }
+}
+
+// ** Database settings - EventPass Namibia (configured via environment variables) ** //
+define( 'DB_NAME', ep_env('DB_NAME') );
+define( 'DB_USER', ep_env('DB_USER') );
+define( 'DB_PASSWORD', ep_env('DB_PASSWORD') );
+define( 'DB_HOST', ep_env('DB_HOST', '127.0.0.1:3306') );
 define( 'DB_CHARSET', 'utf8mb4' );
 define( 'DB_COLLATE', '' );
 
-// ** Authentication unique keys and salts ** //
-define( 'AUTH_KEY',         'SVvdFv}.VUZpK#cMWiS~X$;w4I=l6o1J<jwPT7=c-/S5n5F%kWm%GqQ@j6wrcVPS' );
-define( 'SECURE_AUTH_KEY',  '*.5Mjw:9Fa(x@%%-G-)C3s_!?XTM|JM>TdIwt{!M=2[^W@dopun!iHXk86hI5.Ar' );
-define( 'LOGGED_IN_KEY',    '8fss=aYwd-HL:6Jb,!KS^!)aEZwHUzVxfVdx]fy*G9#~##=CEta0n7b.OZh$]xP%' );
-define( 'NONCE_KEY',        'atuk%XUJ!%u)MY){h^P-WR~-g8~Pj3-*8vZW)hWRemiLzV!!/nu)c/mQJjZmrBcK' );
-define( 'AUTH_SALT',        'ciXkBK6jtO0eMu=OfhGqGg)%7Sc}S,CP.U-4uRvFI=@DsZSt^_YaunCTHe9|p#R_' );
-define( 'SECURE_AUTH_SALT', 'LSX=RfsxtJMWJ#7ZbQr2aBz@>T8$(Aw{}Aosp3@,[B3tLr*2EG[+oEBf~z+XDBPz' );
-define( 'LOGGED_IN_SALT',   '6i?FS[UO^2::%a=l:x!i}|fZICiyJc1aQN3@t_;/7h{MF^E~u0Ea3agm+22jnEkE' );
-define( 'NONCE_SALT',       '4}g-|TxZ(akOD9hZ~HHp8#>W+-hg#$745b2z}}8h^XuOuvQDrT}jvCg7XsKH[eIX' );
+// ** Authentication unique keys and salts (configured via environment variables) ** //
+define( 'AUTH_KEY',         ep_env('AUTH_KEY') );
+define( 'SECURE_AUTH_KEY',  ep_env('SECURE_AUTH_KEY') );
+define( 'LOGGED_IN_KEY',    ep_env('LOGGED_IN_KEY') );
+define( 'NONCE_KEY',        ep_env('NONCE_KEY') );
+define( 'AUTH_SALT',        ep_env('AUTH_SALT') );
+define( 'SECURE_AUTH_SALT', ep_env('SECURE_AUTH_SALT') );
+define( 'LOGGED_IN_SALT',   ep_env('LOGGED_IN_SALT') );
+define( 'NONCE_SALT',       ep_env('NONCE_SALT') );
 
 // ** Database Table prefix ** //
 $table_prefix = 'wp_';
 
 // ** Site URLs ** //
-define( 'WP_HOME', 'http://localhost:8080' );
-define( 'WP_SITEURL', 'http://localhost:8080' );
+define( 'WP_HOME', ep_env('WP_HOME', 'http://localhost:8080') );
+define( 'WP_SITEURL', ep_env('WP_SITEURL', 'http://localhost:8080') );
 
 // ** File System Method ** //
 define( 'FS_METHOD', 'direct' );
 
 // ** Debugging Mode ** //
-define( 'WP_DEBUG', true );
-define( 'WP_DEBUG_LOG', true );
+define( 'WP_DEBUG', filter_var(ep_env('WP_DEBUG', 'true'), FILTER_VALIDATE_BOOLEAN) );
+define( 'WP_DEBUG_LOG', filter_var(ep_env('WP_DEBUG_LOG', 'true'), FILTER_VALIDATE_BOOLEAN) );
 define( 'WP_DEBUG_DISPLAY', false );
 @ini_set( 'display_errors', 0 );
 
@@ -44,32 +86,31 @@ define( 'WP_AUTO_UPDATE_CORE', false );
 
 // =============================================================================
 // EVENTPASS NAMIBIA - BREVO PRODUCTION SMTP CONFIGURATION (SOW MODULE 3 & 4)
-// Brevo (formerly Sendinblue) is the EXCLUSIVE production SMTP provider.
-// Standard endpoint: smtp-relay.brevo.com via TLS over Port 587.
-// In local development (localhost:8080), without credentials configured,
-// the Resilient Local Mail Interceptor captures all emails safely into the audit trail.
-// When deploying to production, provide the authenticated Brevo credentials below
-// or configure via environment variables (BREVO_SMTP_USER, BREVO_SMTP_KEY).
+// Configure via environment variables (BREVO_SMTP_USER, BREVO_SMTP_KEY, etc.).
 // =============================================================================
-define( 'BREVO_SMTP_HOST', getenv('BREVO_SMTP_HOST') ?: 'smtp-relay.brevo.com' );
-define( 'BREVO_SMTP_PORT', getenv('BREVO_SMTP_PORT') ? intval(getenv('BREVO_SMTP_PORT')) : 587 );
-define( 'BREVO_SMTP_SECURE', getenv('BREVO_SMTP_SECURE') ?: 'tls' );
-define( 'BREVO_SMTP_USER', getenv('BREVO_SMTP_USER') ?: '' ); // Provide authenticated Brevo SMTP login or configure via Admin Hub
-define( 'BREVO_SMTP_KEY', getenv('BREVO_SMTP_KEY') ?: '' );   // Provide Brevo SMTP master key or configure via Admin Hub
-define( 'BREVO_SENDER_EMAIL', getenv('BREVO_SENDER_EMAIL') ?: 'no-reply@eventpass.com.na' );
-define( 'BREVO_SENDER_NAME', getenv('BREVO_SENDER_NAME') ?: 'EventPass Namibia' );
+define( 'BREVO_SMTP_HOST', ep_env('BREVO_SMTP_HOST', 'smtp-relay.brevo.com') );
+define( 'BREVO_SMTP_PORT', intval(ep_env('BREVO_SMTP_PORT', '587')) );
+define( 'BREVO_SMTP_SECURE', ep_env('BREVO_SMTP_SECURE', 'tls') );
+define( 'BREVO_SMTP_USER', ep_env('BREVO_SMTP_USER') );
+define( 'BREVO_SMTP_KEY', ep_env('BREVO_SMTP_KEY') );
+define( 'BREVO_SENDER_EMAIL', ep_env('BREVO_SENDER_EMAIL', 'no-reply@eventpass.com.na') );
+define( 'BREVO_SENDER_NAME', ep_env('BREVO_SENDER_NAME', 'EventPass Namibia') );
 
 // =============================================================================
 // FINATIC NAMIBIA PAYMENT GATEWAY CONFIGURATION (SOW MODULE 5)
-// Finatic Technologies is the primary Namibian payment processor (Visa / MC / EFT).
-// When staging or running demo test transactions, leave FINATIC_LIVE_MODE as false.
-// When client provides official live merchant credentials, uncomment & fill below:
+// Configure via environment variables (FINATIC_LIVE_MODE, FINATIC_MERCHANT_ID,
+// FINATIC_API_KEY, FINATIC_SECRET_KEY) or Admin Hub settings.
 // =============================================================================
-// define( 'FINATIC_LIVE_MODE', true ); // Set true to deduct real money via live gateway
-// define( 'FINATIC_MERCHANT_ID', 'FINATIC_MERCHANT_ID_HERE' );
-// define( 'FINATIC_API_KEY', 'FINATIC_PUBLIC_API_KEY_HERE' );
-// define( 'FINATIC_SECRET_KEY', 'FINATIC_SECRET_HMAC_KEY_HERE' );
-
+define( 'FINATIC_LIVE_MODE', filter_var(ep_env('FINATIC_LIVE_MODE', 'false'), FILTER_VALIDATE_BOOLEAN) );
+if ( ep_env('FINATIC_MERCHANT_ID') !== '' ) {
+    define( 'FINATIC_MERCHANT_ID', ep_env('FINATIC_MERCHANT_ID') );
+}
+if ( ep_env('FINATIC_API_KEY') !== '' ) {
+    define( 'FINATIC_API_KEY', ep_env('FINATIC_API_KEY') );
+}
+if ( ep_env('FINATIC_SECRET_KEY') !== '' ) {
+    define( 'FINATIC_SECRET_KEY', ep_env('FINATIC_SECRET_KEY') );
+}
 
 /** Absolute path to the WordPress directory. */
 if ( ! defined( 'ABSPATH' ) ) {
