@@ -25,6 +25,109 @@ function eventpass_register_ticket_cpt() {
 add_action('init', 'eventpass_register_ticket_cpt');
 
 /**
+ * Execute an atomic, concurrency-safe mutation on an event's `_ep_ticket_tiers` meta.
+ *
+ * Uses a MySQL advisory lock (`GET_LOCK`) paired with an InnoDB `SELECT ... FOR UPDATE`
+ * transaction so concurrent checkouts or cancellations for the same event are strictly
+ * serialized and bypass stale WordPress object-cache reads.
+ *
+ * @param int      $event_id Event Post ID
+ * @param string   $tier_key Tier key/index (e.g. 'general', 'vip', '0', 'early-bird')
+ * @param callable $mutator  Receives (array &$tier) and returns true|WP_Error
+ * @return true|WP_Error
+ */
+function eventpass_mutate_event_tiers($event_id, $tier_key, callable $mutator) {
+    global $wpdb;
+
+    $event_id = intval($event_id);
+    if ($event_id <= 0) {
+        return new WP_Error('invalid_event', __('Invalid event ID.', 'eventpass-core'));
+    }
+
+    $lock_name = "ep_inv_{$event_id}";
+    $acquired  = $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, 10)', $lock_name));
+    if ((string) $acquired !== '1') {
+        return new WP_Error('inventory_lock_timeout', __('System busy processing another booking for this event. Please retry.', 'eventpass-core'));
+    }
+
+    $in_tx = false;
+    try {
+        $wpdb->query('START TRANSACTION');
+        $in_tx = true;
+
+        $row = $wpdb->get_row($wpdb->prepare(
+            "SELECT meta_id, meta_value FROM {$wpdb->postmeta} WHERE post_id = %d AND meta_key = '_ep_ticket_tiers' ORDER BY meta_id ASC LIMIT 1 FOR UPDATE",
+            $event_id
+        ));
+
+        if (!$row) {
+            $wpdb->query('ROLLBACK');
+            $in_tx = false;
+            return new WP_Error('invalid_tier', __('Requested ticket tier does not exist for this event.', 'eventpass-core'));
+        }
+
+        $tiers = maybe_unserialize($row->meta_value);
+        if (!is_array($tiers) || empty($tiers)) {
+            $wpdb->query('ROLLBACK');
+            $in_tx = false;
+            return new WP_Error('invalid_tier', __('Requested ticket tier does not exist for this event.', 'eventpass-core'));
+        }
+
+        // Locate target tier by direct key or by tier['id']
+        $target_key = null;
+        if (isset($tiers[$tier_key])) {
+            $target_key = $tier_key;
+        } else {
+            foreach ($tiers as $k => $t) {
+                if (isset($t['id']) && $t['id'] === $tier_key) {
+                    $target_key = $k;
+                    break;
+                }
+            }
+        }
+
+        if ($target_key === null) {
+            $wpdb->query('ROLLBACK');
+            $in_tx = false;
+            return new WP_Error('invalid_tier', __('Requested ticket tier does not exist for this event.', 'eventpass-core'));
+        }
+
+        $result = $mutator($tiers[$target_key]);
+        if (is_wp_error($result)) {
+            $wpdb->query('ROLLBACK');
+            $in_tx = false;
+            return $result;
+        }
+
+        $updated = $wpdb->update(
+            $wpdb->postmeta,
+            ['meta_value' => maybe_serialize($tiers)],
+            ['meta_id' => intval($row->meta_id)],
+            ['%s'],
+            ['%d']
+        );
+
+        if ($updated === false) {
+            $wpdb->query('ROLLBACK');
+            $in_tx = false;
+            return new WP_Error('inventory_update_failed', __('Failed to persist ticket inventory update.', 'eventpass-core'));
+        }
+
+        $wpdb->query('COMMIT');
+        $in_tx = false;
+
+        // Invalidate post meta cache so subsequent reads see the committed inventory
+        wp_cache_delete($event_id, 'post_meta');
+        return true;
+    } finally {
+        if ($in_tx) {
+            $wpdb->query('ROLLBACK');
+        }
+        $wpdb->query($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock_name));
+    }
+}
+
+/**
  * Decrement inventory atomically to prevent overselling race conditions
  *
  * @param int    $event_id           Event Post ID
@@ -33,89 +136,52 @@ add_action('init', 'eventpass_register_ticket_cpt');
  * @return bool|WP_Error             True on success, WP_Error on failure
  */
 function eventpass_reserve_tickets($event_id, $tier_key, $quantity_requested) {
-    $event_id = intval($event_id);
     $quantity_requested = intval($quantity_requested);
-
     if ($quantity_requested <= 0) {
         return new WP_Error('invalid_quantity', __('Quantity requested must be greater than zero.', 'eventpass-core'));
     }
 
-    $tiers = get_post_meta($event_id, '_ep_ticket_tiers', true);
-    if (!is_array($tiers) || empty($tiers)) {
-        return new WP_Error('invalid_tier', __('Requested ticket tier does not exist for this event.', 'eventpass-core'));
-    }
-
-    // Locate target tier by direct key or by tier['id']
-    $target_key = null;
-    if (isset($tiers[$tier_key])) {
-        $target_key = $tier_key;
-    } else {
-        foreach ($tiers as $k => $t) {
-            if (isset($t['id']) && $t['id'] === $tier_key) {
-                $target_key = $k;
-                break;
-            }
+    return eventpass_mutate_event_tiers($event_id, $tier_key, function (&$tier) use ($quantity_requested) {
+        $available = intval($tier['available_quantity'] ?? 0);
+        if ($available < $quantity_requested) {
+            return new WP_Error('sold_out', sprintf(
+                __('Insufficient inventory: only %d ticket(s) remain for %s.', 'eventpass-core'),
+                $available,
+                esc_html($tier['name'] ?? 'this tier')
+            ));
         }
-    }
 
-    if ($target_key === null) {
-        return new WP_Error('invalid_tier', __('Requested ticket tier does not exist for this event.', 'eventpass-core'));
-    }
-
-    $available = intval($tiers[$target_key]['available_quantity'] ?? 0);
-    if ($available < $quantity_requested) {
-        return new WP_Error('sold_out', sprintf(
-            __('Insufficient inventory: only %d ticket(s) remain for %s.', 'eventpass-core'),
-            $available,
-            esc_html($tiers[$target_key]['name'] ?? 'this tier')
-        ));
-    }
-
-    // Atomic decrement
-    $tiers[$target_key]['available_quantity'] = $available - $quantity_requested;
-    $tiers[$target_key]['sold_quantity'] = intval($tiers[$target_key]['sold_quantity'] ?? 0) + $quantity_requested;
-
-    update_post_meta($event_id, '_ep_ticket_tiers', $tiers);
-    return true;
+        $tier['available_quantity'] = $available - $quantity_requested;
+        $tier['sold_quantity']      = intval($tier['sold_quantity'] ?? 0) + $quantity_requested;
+        return true;
+    });
 }
 
 /**
  * Release reserved tickets back to inventory (for cancellations/timeouts)
  */
 function eventpass_release_tickets($event_id, $tier_key, $quantity) {
-    $event_id = intval($event_id);
     $quantity = intval($quantity);
-
-    $tiers = get_post_meta($event_id, '_ep_ticket_tiers', true);
-    if (!is_array($tiers) || empty($tiers)) {
+    if ($quantity <= 0) {
         return false;
     }
 
-    // Locate target tier
-    $target_key = null;
-    if (isset($tiers[$tier_key])) {
-        $target_key = $tier_key;
-    } else {
-        foreach ($tiers as $k => $t) {
-            if (isset($t['id']) && $t['id'] === $tier_key) {
-                $target_key = $k;
-                break;
-            }
+    $res = eventpass_mutate_event_tiers($event_id, $tier_key, function (&$tier) use ($quantity) {
+        $available = intval($tier['available_quantity'] ?? 0);
+        $sold      = intval($tier['sold_quantity'] ?? 0);
+        $total_cap = isset($tier['total_quantity']) ? intval($tier['total_quantity']) : null;
+
+        $new_available = $available + $quantity;
+        if ($total_cap !== null && $total_cap >= 0) {
+            $new_available = min($total_cap, $new_available);
         }
-    }
 
-    if ($target_key === null) {
-        return false;
-    }
+        $tier['available_quantity'] = $new_available;
+        $tier['sold_quantity']      = max(0, $sold - $quantity);
+        return true;
+    });
 
-    $available = intval($tiers[$target_key]['available_quantity'] ?? 0);
-    $sold = intval($tiers[$target_key]['sold_quantity'] ?? 0);
-
-    $tiers[$target_key]['available_quantity'] = $available + $quantity;
-    $tiers[$target_key]['sold_quantity'] = max(0, $sold - $quantity);
-
-    update_post_meta($event_id, '_ep_ticket_tiers', $tiers);
-    return true;
+    return !is_wp_error($res);
 }
 
 /**
