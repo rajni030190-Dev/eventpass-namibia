@@ -39,12 +39,29 @@ function eventpass_scanner_permission_check(WP_REST_Request $request) {
     return true;
 }
 
+/**
+ * Strict permission & CSRF nonce check for mutating /scan endpoint (POST only).
+ */
+function eventpass_scan_permission_check(WP_REST_Request $request) {
+    $perm = eventpass_scanner_permission_check($request);
+    if (is_wp_error($perm) || $perm !== true) {
+        return $perm;
+    }
+
+    $nonce = $request->get_header('X-WP-Nonce') ?: $request->get_param('_wpnonce');
+    if (empty($nonce) || !wp_verify_nonce($nonce, 'wp_rest')) {
+        return new WP_Error('rest_cookie_invalid_nonce', __('Invalid or missing security nonce.', 'eventpass-core'), ['status' => 403]);
+    }
+
+    return true;
+}
+
 add_action('rest_api_init', function () {
-    // Verification Endpoint
+    // Verification Endpoint (POST only with nonce & RBAC)
     register_rest_route('eventpass/v1', '/scan', [
-        'methods'             => ['POST', 'GET'],
+        'methods'             => WP_REST_Server::CREATABLE,
         'callback'            => 'eventpass_rest_handle_scan',
-        'permission_callback' => 'eventpass_scanner_permission_check',
+        'permission_callback' => 'eventpass_scan_permission_check',
     ]);
 
     // Live Event Gate Statistics Endpoint
