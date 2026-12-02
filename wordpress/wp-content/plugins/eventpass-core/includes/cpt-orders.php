@@ -207,9 +207,9 @@ function eventpass_create_order($args) {
     }
 
     // 2. Financial Calculations
-    $vat_rate = 0.15; // 15% Namibian Statutory VAT (inclusive)
-    $vat_amount = round($subtotal * ($vat_rate / (1 + $vat_rate)), 2);
-    $total_amount = $subtotal;
+    $vat_rate = 0.15; // 15% Namibian Statutory VAT
+    $vat_amount = round($subtotal * $vat_rate, 2);
+    $total_amount = round($subtotal + $vat_amount, 2);
 
     // Commission Engine (Default 5% per client requirements)
     $comm_rate = class_exists('EventPass_Commission_Engine') ? EventPass_Commission_Engine::get_platform_commission_rate($event_id) : 5.0;

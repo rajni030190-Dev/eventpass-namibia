@@ -225,6 +225,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_checkout_action'])
 
 // 2. Prepare Cart for Initial Checkout View
 $cart_items = [];
+$subtotal_amount = 0.0;
+$vat_amount = 0.0;
 $total_amount = 0.0;
 
 if ($event && $event->post_type === 'ep_event') {
@@ -250,7 +252,7 @@ if ($event && $event->post_type === 'ep_event') {
                     'quantity' => $q,
                     'total'    => $line,
                 ];
-                $total_amount += $line;
+                $subtotal_amount += $line;
             }
         }
     }
@@ -276,8 +278,11 @@ if ($event && $event->post_type === 'ep_event') {
             'quantity' => 1,
             'total'    => $price,
         ];
-        $total_amount = $price;
+        $subtotal_amount = $price;
     }
+
+    $vat_amount   = round($subtotal_amount * 0.15, 2);
+    $total_amount = round($subtotal_amount + $vat_amount, 2);
 }
 ?>
 
@@ -1248,15 +1253,15 @@ if ($event && $event->post_type === 'ep_event') {
                 <div style="border-top: 1px solid var(--ep-slate-100); padding-top: 0.75rem; margin-bottom: 1.25rem; font-size: 0.85rem; color: #64748B;">
                     <div style="display: flex; justify-content: space-between; margin-bottom: 0.35rem;">
                         <span>Subtotal</span>
-                        <span>N$ <?php echo number_format($total_amount, 2); ?></span>
+                        <span>N$ <?php echo number_format($subtotal_amount, 2); ?></span>
                     </div>
                     <div style="display: flex; justify-content: space-between; margin-bottom: 0.35rem;">
                         <span>Booking & Processing Fee</span>
                         <span style="color: var(--ep-success); font-weight: 600;">Free / Included</span>
                     </div>
                     <div style="display: flex; justify-content: space-between;">
-                        <span>Namibian VAT (15% inclusive)</span>
-                        <span>N$ <?php echo number_format($total_amount * (0.15 / 1.15), 2); ?></span>
+                        <span>Namibian VAT (15%)</span>
+                        <span>N$ <?php echo number_format($vat_amount, 2); ?></span>
                     </div>
                 </div>
 

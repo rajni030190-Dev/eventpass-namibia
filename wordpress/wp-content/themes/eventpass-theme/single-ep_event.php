@@ -450,11 +450,19 @@ if ($event_post && $event_post->post_type === 'ep_event') {
 
                     <!-- Booking Summary Subtotal -->
                     <div style="border-top: 2px solid var(--ep-slate-200); padding-top: 1.25rem; margin-bottom: 1.5rem;">
-                        <div style="display: flex; justify-content: space-between; font-size: 1.15rem; font-weight: 800; color: var(--ep-navy);">
+                        <div style="display: flex; justify-content: space-between; font-size: 0.88rem; color: var(--ep-slate-600); margin-bottom: 0.3rem;">
+                            <span>Subtotal:</span>
+                            <span id="epSubtotal">N$ 0.00</span>
+                        </div>
+                        <div style="display: flex; justify-content: space-between; font-size: 0.88rem; color: var(--ep-slate-600); margin-bottom: 0.5rem;">
+                            <span>Namibian VAT (15%):</span>
+                            <span id="epVatAmount">N$ 0.00</span>
+                        </div>
+                        <div style="display: flex; justify-content: space-between; font-size: 1.15rem; font-weight: 800; color: var(--ep-navy); border-top: 1px dashed var(--ep-slate-200); padding-top: 0.5rem;">
                             <span>Total (NAD):</span>
                             <span id="epGrandTotal">N$ 0.00</span>
                         </div>
-                        <span style="font-size: 0.75rem; color: var(--ep-slate-600); display: block; margin-top: 0.2rem;">All prices include Namibian statutory VAT</span>
+                        <span style="font-size: 0.75rem; color: var(--ep-slate-600); display: block; margin-top: 0.25rem;">Includes 15% Namibian statutory VAT</span>
                     </div>
 
                     <button type="submit" id="epCheckoutBtn" class="ep-btn ep-btn-primary ep-btn-lg" style="width: 100%; justify-content: center; opacity: 0.5; pointer-events: none;">
@@ -549,15 +557,23 @@ if ($event_post && $event_post->post_type === 'ep_event') {
     }
 
     function calculateGrandTotal() {
-        let total = 0;
+        let subtotal = 0;
         let totalTickets = 0;
 
         for (const [id, qty] of Object.entries(tierQuantities)) {
-            total += qty * (tierPrices[id] || 0);
+            subtotal += qty * (tierPrices[id] || 0);
             totalTickets += qty;
         }
 
-        document.getElementById('epGrandTotal').textContent = 'N$ ' + total.toFixed(2).replace(/\d(?=(\d{3})+\.)/g, '$&,');
+        const vat = Math.round(subtotal * 0.15 * 100) / 100;
+        const grandTotal = Math.round((subtotal + vat) * 100) / 100;
+        const fmt = (n) => 'N$ ' + n.toFixed(2).replace(/\d(?=(\d{3})+\.)/g, '$&,');
+
+        const subEl = document.getElementById('epSubtotal');
+        const vatEl = document.getElementById('epVatAmount');
+        if (subEl) subEl.textContent = fmt(subtotal);
+        if (vatEl) vatEl.textContent = fmt(vat);
+        document.getElementById('epGrandTotal').textContent = fmt(grandTotal);
         const btn = document.getElementById('epCheckoutBtn');
         if (btn) {
             if (totalTickets > 0) {
