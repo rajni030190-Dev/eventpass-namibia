@@ -583,12 +583,18 @@ class EventPass_Payout_Engine {
             $status    = get_post_meta($ord->ID, '_ep_order_payment_status', true);
             $items     = get_post_meta($ord->ID, '_ep_order_items', true);
 
+            // Preserve historical commission rate stamped on the order, or fall back to dynamic platform rate
+            $ord_rate = get_post_meta($ord->ID, '_ep_order_commission_rate', true);
+            $comm_rate = ($ord_rate !== '' && is_numeric($ord_rate))
+                ? floatval($ord_rate)
+                : EventPass_Commission_Engine::get_platform_commission_rate($ev_id);
+
             if (is_array($items)) {
                 foreach ($items as $it) {
                     $qty   = intval($it['quantity'] ?? 1);
                     $price = floatval($it['unit_price'] ?? 0);
                     $line  = $qty * $price;
-                    $comm  = round($line * 0.075, 2);
+                    $comm  = round($line * ($comm_rate / 100), 2);
                     $net   = $line - $comm;
 
                     fputcsv($output, [
