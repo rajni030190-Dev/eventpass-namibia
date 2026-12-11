@@ -36,7 +36,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_checkout_auth_logi
         $signon_args = [
             'user_login'    => $log_user,
             'user_password' => $log_pass,
-            'remember'      => true,
+            'remember'      => false,
         ];
         $signon_result = wp_signon($signon_args, is_ssl());
         if (is_wp_error($signon_result)) {
@@ -45,7 +45,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_checkout_auth_logi
             $current_user = $signon_result;
             $is_logged_in = true;
             wp_set_current_user($current_user->ID);
-            wp_set_auth_cookie($current_user->ID, true);
+            wp_set_auth_cookie($current_user->ID, false);
             $default_name  = $current_user->display_name ?: $current_user->user_login;
             $default_email = $current_user->user_email;
             $default_phone = get_user_meta($current_user->ID, 'phone_number', true) ?: '';
@@ -112,7 +112,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_checkout_auth_regi
                 }
 
                 wp_set_current_user($new_user_id);
-                wp_set_auth_cookie($new_user_id, true);
+                wp_set_auth_cookie($new_user_id, false);
                 $current_user = wp_get_current_user();
                 $is_logged_in = true;
                 $default_name  = $reg_name;
@@ -188,7 +188,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_checkout_action'])
                             }
                             update_user_meta($created_uid, '_ep_email_verified', 1);
                             wp_set_current_user($created_uid);
-                            wp_set_auth_cookie($created_uid, true);
+                            wp_set_auth_cookie($created_uid, false);
                             if (class_exists('EventPass_Notification_Engine')) {
                                 EventPass_Notification_Engine::notify_customer_welcome($created_uid);
                             }

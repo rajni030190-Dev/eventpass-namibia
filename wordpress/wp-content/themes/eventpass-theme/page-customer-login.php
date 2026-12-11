@@ -43,7 +43,7 @@ if ($action === 'verify_email') {
         // Auto sign-in if not logged in
         if (!is_user_logged_in()) {
             wp_set_current_user($uid);
-            wp_set_auth_cookie($uid, true);
+            wp_set_auth_cookie($uid, false);
         }
 
         wp_redirect(home_url('/customer-dashboard/?email_verified=1'));
@@ -505,6 +505,12 @@ get_header();
                 </div>
             <?php endif; ?>
 
+            <?php if (isset($_GET['session_expired'])) : ?>
+                <div style="background: #FFFBEB; border: 1px solid #FDE68A; color: #92400E; padding: 0.85rem 1rem; border-radius: 8px; font-size: 0.9rem; margin-bottom: 1.5rem;">
+                    ⏳ Your session expired due to inactivity. Please sign in again to continue.
+                </div>
+            <?php endif; ?>
+
             <?php if (isset($_GET['loggedout'])) : ?>
                 <div style="background: #F0FDF4; border: 1px solid #86EFAC; color: #166534; padding: 0.85rem 1rem; border-radius: 8px; font-size: 0.9rem; margin-bottom: 1.5rem;">
                     ✓ You have successfully signed out of EventPass Namibia.
@@ -530,8 +536,8 @@ get_header();
 
                 <div style="margin-bottom: 1.5rem; display: flex; align-items: center; justify-content: space-between;">
                     <label style="display: flex; align-items: center; gap: 0.5rem; font-size: 0.85rem; color: var(--ep-slate-600); cursor: pointer;">
-                        <input type="checkbox" name="rememberme" checked>
-                        <span>Remember me on this device</span>
+                        <input type="checkbox" name="rememberme">
+                        <span>Remember me (up to 24h)</span>
                     </label>
                 </div>
 

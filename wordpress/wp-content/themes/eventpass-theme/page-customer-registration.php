@@ -80,7 +80,7 @@ if ( $_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_reg_nonce']) ) {
 
                 // Auto sign-in new customer
                 wp_set_current_user( $user_id );
-                wp_set_auth_cookie( $user_id, true );
+                wp_set_auth_cookie( $user_id, false );
 
                 wp_redirect( home_url('/customer-dashboard/?welcome=1') );
                 exit;
