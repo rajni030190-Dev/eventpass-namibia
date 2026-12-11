@@ -347,6 +347,126 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_admin_nonce'])) {
                 }
             }
         }
+
+        // K. Create Non-Ticketed Free Public Event (Admin Only)
+        elseif ($admin_action === 'create_non_ticketed_event' || $admin_action === 'edit_non_ticketed_event') {
+            $is_edit = ($admin_action === 'edit_non_ticketed_event');
+            $target_id = $is_edit ? intval($_POST['nt_event_id'] ?? 0) : 0;
+
+            $ev_type     = sanitize_key($_POST['nt_event_type'] ?? 'non_ticketed');
+            $ev_type     = ($ev_type === 'ticketed') ? 'ticketed' : 'non_ticketed';
+            $ev_title    = sanitize_text_field(trim($_POST['nt_event_title'] ?? ''));
+            $ev_desc     = wp_kses_post(trim($_POST['nt_event_description'] ?? ''));
+            $ev_cat      = sanitize_text_field(trim($_POST['nt_event_category'] ?? ''));
+            $ev_date     = sanitize_text_field(trim($_POST['nt_event_date'] ?? ''));
+            $ev_start    = sanitize_text_field(trim($_POST['nt_event_start_time'] ?? '09:00'));
+            $ev_end      = sanitize_text_field(trim($_POST['nt_event_end_time'] ?? '17:00'));
+            $ev_venue    = sanitize_text_field(trim($_POST['nt_event_venue'] ?? ''));
+            $ev_town     = sanitize_text_field(trim($_POST['nt_event_town'] ?? 'windhoek'));
+            $ev_address  = sanitize_text_field(trim($_POST['nt_event_address'] ?? ''));
+            $ev_contact  = sanitize_text_field(trim($_POST['nt_event_contact'] ?? ''));
+            $ev_poster   = esc_url_raw(trim($_POST['nt_event_poster'] ?? ''));
+            $ev_status   = ($_POST['nt_event_status'] ?? 'publish') === 'draft' ? 'draft' : 'publish';
+
+            $ev_time_formatted = trim($ev_start . ($ev_end ? ' - ' . $ev_end : '')) . ' CAT';
+
+            if (empty($ev_title) || empty($ev_cat) || empty($ev_date) || empty($ev_venue) || empty($ev_town)) {
+                $action_msg  = 'Please fill in all mandatory event fields (Title, Category, Date, Venue, Town).';
+                $action_type = 'error';
+            } elseif ($is_edit && ($target_id <= 0 || get_post_type($target_id) !== 'ep_event')) {
+                $action_msg  = 'Invalid event selected for editing.';
+                $action_type = 'error';
+            } else {
+                if ($is_edit) {
+                    $saved_id = wp_update_post([
+                        'ID'           => $target_id,
+                        'post_title'   => $ev_title,
+                        'post_content' => $ev_desc,
+                        'post_status'  => $ev_status,
+                    ], true);
+                } else {
+                    $saved_id = wp_insert_post([
+                        'post_title'   => $ev_title,
+                        'post_content' => $ev_desc,
+                        'post_status'  => $ev_status,
+                        'post_type'    => 'ep_event',
+                        'post_author'  => $current_admin->ID,
+                    ], true);
+                }
+
+                if (is_wp_error($saved_id)) {
+                    $action_msg  = $saved_id->get_error_message();
+                    $action_type = 'error';
+                } else {
+                    // Handle poster upload if provided
+                    if (!empty($_FILES['nt_event_poster_file']['name']) && $_FILES['nt_event_poster_file']['error'] === UPLOAD_ERR_OK) {
+                        require_once(ABSPATH . 'wp-admin/includes/image.php');
+                        require_once(ABSPATH . 'wp-admin/includes/file.php');
+                        require_once(ABSPATH . 'wp-admin/includes/media.php');
+                        $attach_id = media_handle_upload('nt_event_poster_file', $saved_id);
+                        if (!is_wp_error($attach_id)) {
+                            $uploaded_url = wp_get_attachment_url($attach_id);
+                            if ($uploaded_url) {
+                                $ev_poster = $uploaded_url;
+                                set_post_thumbnail($saved_id, $attach_id);
+                            }
+                        }
+                    }
+
+                    if (empty($ev_poster)) {
+                        $existing_poster = $is_edit ? get_post_meta($saved_id, '_ep_event_poster', true) : '';
+                        $ev_poster = $existing_poster ?: (get_template_directory_uri() . '/assets/images/hero/festival-crowd.jpg');
+                    }
+
+                    wp_set_object_terms($saved_id, $ev_cat, 'ep_event_category');
+                    update_post_meta($saved_id, '_ep_event_type', $ev_type);
+                    update_post_meta($saved_id, '_ep_event_date', $ev_date);
+                    update_post_meta($saved_id, '_ep_event_start_time', $ev_start);
+                    update_post_meta($saved_id, '_ep_event_end_time', $ev_end);
+                    update_post_meta($saved_id, '_ep_event_time', $ev_time_formatted);
+                    update_post_meta($saved_id, '_ep_event_venue', $ev_venue);
+                    update_post_meta($saved_id, '_ep_event_town', $ev_town);
+                    update_post_meta($saved_id, '_ep_event_address', $ev_address);
+                    update_post_meta($saved_id, '_ep_event_contact', $ev_contact);
+                    update_post_meta($saved_id, '_ep_event_poster', $ev_poster);
+                    update_post_meta($saved_id, '_ep_event_image', $ev_poster);
+                    update_post_meta($saved_id, '_ep_event_organiser', $current_admin->display_name ?: 'EventPass Namibia');
+
+                    if ($ev_type === 'non_ticketed') {
+                        // Non-ticketed events never hold ticket tiers, prices, or booking inventory
+                        update_post_meta($saved_id, '_ep_ticket_tiers', []);
+                        update_post_meta($saved_id, '_ep_min_price', 0);
+                    }
+
+                    $action_msg = $is_edit
+                        ? sprintf('Public event "%s" updated successfully.', $ev_title)
+                        : sprintf('Non-ticketed public event "%s" created (%s).', $ev_title, $ev_status === 'publish' ? 'Published Live' : 'Saved as Draft');
+                }
+            }
+        }
+
+        // L. Toggle Non-Ticketed Event Status (Publish / Draft)
+        elseif ($admin_action === 'toggle_non_ticketed_status') {
+            $ev_id = intval($_POST['event_id'] ?? 0);
+            if ($ev_id > 0 && get_post_type($ev_id) === 'ep_event') {
+                $curr_status = get_post_status($ev_id);
+                $next_status = ($curr_status === 'publish') ? 'draft' : 'publish';
+                wp_update_post(['ID' => $ev_id, 'post_status' => $next_status]);
+                $action_msg = sprintf('Event "%s" is now %s.', get_the_title($ev_id), $next_status === 'publish' ? 'Published Live' : 'Draft / Unpublished');
+                $action_type = ($next_status === 'publish') ? 'success' : 'warning';
+            }
+        }
+
+        // M. Delete Non-Ticketed Event
+        elseif ($admin_action === 'delete_non_ticketed_event') {
+            $ev_id = intval($_POST['event_id'] ?? 0);
+            if ($ev_id > 0 && get_post_type($ev_id) === 'ep_event') {
+                $ev_title = get_the_title($ev_id);
+                wp_trash_post($ev_id);
+                $action_msg  = sprintf('Public event "%s" moved to trash.', $ev_title);
+                $action_type = 'warning';
+            }
+        }
     }
 }
 
@@ -462,6 +582,31 @@ $recent_orders = get_posts([
 $notification_logs = class_exists('EventPass_Notification_Engine') ? EventPass_Notification_Engine::get_recent_logs(20) : [];
 $brevo_diag        = class_exists('EventPass_Brevo_Mailer') ? EventPass_Brevo_Mailer::validate_config() : null;
 
+// Non-Ticketed Free Public Events for Admin Management
+$non_ticketed_events = get_posts([
+    'post_type'      => 'ep_event',
+    'post_status'    => ['publish', 'draft', 'pending'],
+    'posts_per_page' => -1,
+    'orderby'        => 'date',
+    'order'          => 'DESC',
+    'meta_query'     => [
+        [
+            'key'     => '_ep_event_type',
+            'value'   => 'non_ticketed',
+            'compare' => '=',
+        ],
+    ],
+]);
+
+$admin_categories = function_exists('eventpass_get_event_categories') ? eventpass_get_event_categories(['status' => 'active']) : [];
+if (empty($admin_categories)) {
+    $terms = get_terms(['taxonomy' => 'ep_event_category', 'hide_empty' => false]);
+    if (!is_wp_error($terms)) {
+        $admin_categories = $terms;
+    }
+}
+$admin_towns = function_exists('eventpass_get_namibian_towns') ? eventpass_get_namibian_towns() : ['windhoek' => 'Windhoek (Khomas)'];
+
 get_header();
 ?>
 
@@ -480,7 +625,10 @@ get_header();
                     Logged in as <strong><?php echo esc_html($current_admin->display_name ?: $current_admin->user_login); ?></strong> (Super Administrator) • <?php echo esc_html(date_i18n('l, j F Y')); ?>
                 </p>
             </div>
-            <div style="display: flex; gap: 0.75rem;">
+            <div style="display: flex; gap: 0.75rem; flex-wrap: wrap;">
+                <button type="button" onclick="openAdminNonTicketedModal()" class="ep-btn ep-btn-primary ep-btn-sm" style="background: #10B981; border-color: #10B981; font-weight: 800; box-shadow: 0 4px 14px rgba(16,185,129,0.35);">
+                    + Add Free Public Event
+                </button>
                 <a href="<?php echo esc_url(admin_url()); ?>" class="ep-btn ep-btn-sm" style="background: rgba(255,255,255,0.08); color: #fff; border: 1px solid rgba(255,255,255,0.15);" target="_blank">
                     ⚙️ WP Backend &rarr;
                 </a>
@@ -667,6 +815,138 @@ get_header();
                                                         icon: '⚠️'
                                                     });">
                                                         Decline
+                                                    </button>
+                                                </form>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                <?php endif; ?>
+            </div>
+        </div>
+
+        <!-- 1b. Non-Ticketed Free Public Events Management -->
+        <div style="background: #fff; border: 1px solid var(--ep-slate-200); border-radius: 16px; overflow: hidden; box-shadow: var(--ep-shadow-sm);">
+            <div style="padding: 1.5rem 2rem; background: linear-gradient(135deg, #064E3B 0%, #0B1B3D 100%); color: #fff; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem;">
+                <div>
+                    <h2 style="font-size: 1.3rem; font-weight: 800; margin: 0 0 0.25rem 0;">Non-Ticketed Free Public Events (<?php echo count($non_ticketed_events); ?>)</h2>
+                    <p style="color: #CBD5E1; font-size: 0.88rem; margin: 0;">Manage free community &amp; town events across Namibia (no tickets, booking, or payment required).</p>
+                </div>
+                <span style="background: rgba(16,185,129,0.2); color: #6EE7B7; padding: 4px 12px; border-radius: 20px; font-size: 0.82rem; font-weight: 800;">
+                    <?php echo count($non_ticketed_events); ?> Public Listing<?php echo count($non_ticketed_events) === 1 ? '' : 's'; ?>
+                </span>
+            </div>
+
+            <div style="padding: 1.5rem 2rem;">
+                <?php if (empty($non_ticketed_events)) : ?>
+                    <div style="text-align: center; padding: 2.5rem 1rem; color: #64748B;">
+                        <span style="font-size: 2.25rem; display: block; margin-bottom: 0.5rem;">📢</span>
+                        <h4 style="font-size: 1.1rem; font-weight: 800; color: var(--ep-navy); margin-bottom: 0.25rem;">No Non-Ticketed Public Events Yet</h4>
+                        <p style="margin: 0; font-size: 0.9rem;">Use <strong>"+ Add Free Public Event"</strong> in the top header to publish a free public event in any Namibian town.</p>
+                    </div>
+                <?php else : ?>
+                    <div style="overflow-x: auto;">
+                        <table style="width: 100%; border-collapse: collapse; font-size: 0.92rem; text-align: left;">
+                            <thead>
+                                <tr style="border-bottom: 2px solid var(--ep-slate-200); color: #64748B; font-size: 0.8rem; text-transform: uppercase;">
+                                    <th style="padding: 0.75rem 1rem;">Event &amp; Category</th>
+                                    <th style="padding: 0.75rem 1rem;">Town &amp; Venue</th>
+                                    <th style="padding: 0.75rem 1rem;">Date &amp; Time</th>
+                                    <th style="padding: 0.75rem 1rem;">Entry Type</th>
+                                    <th style="padding: 0.75rem 1rem;">Status</th>
+                                    <th style="padding: 0.75rem 1rem; text-align: right;">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php foreach ($non_ticketed_events as $nt_ev) :
+                                    $nt_id      = $nt_ev->ID;
+                                    $nt_date    = get_post_meta($nt_id, '_ep_event_date', true) ?: '';
+                                    $nt_start   = get_post_meta($nt_id, '_ep_event_start_time', true) ?: '09:00';
+                                    $nt_end     = get_post_meta($nt_id, '_ep_event_end_time', true) ?: '17:00';
+                                    $nt_time    = get_post_meta($nt_id, '_ep_event_time', true) ?: ($nt_start . ' - ' . $nt_end . ' CAT');
+                                    $nt_venue   = get_post_meta($nt_id, '_ep_event_venue', true) ?: '';
+                                    $nt_town    = get_post_meta($nt_id, '_ep_event_town', true) ?: 'windhoek';
+                                    $nt_addr    = get_post_meta($nt_id, '_ep_event_address', true) ?: '';
+                                    $nt_contact = get_post_meta($nt_id, '_ep_event_contact', true) ?: '';
+                                    $nt_poster  = get_post_meta($nt_id, '_ep_event_poster', true) ?: get_post_meta($nt_id, '_ep_event_image', true);
+                                    $nt_terms   = get_the_terms($nt_id, 'ep_event_category');
+                                    $nt_cat_slug = (!empty($nt_terms) && !is_wp_error($nt_terms)) ? $nt_terms[0]->slug : '';
+                                    $nt_cat_name = (!empty($nt_terms) && !is_wp_error($nt_terms)) ? $nt_terms[0]->name : 'General';
+                                    $nt_edit_payload = [
+                                        'id'          => $nt_id,
+                                        'event_type'  => 'non_ticketed',
+                                        'title'       => $nt_ev->post_title,
+                                        'description' => $nt_ev->post_content,
+                                        'category'    => $nt_cat_slug,
+                                        'date'        => $nt_date,
+                                        'start_time'  => $nt_start,
+                                        'end_time'    => $nt_end,
+                                        'venue'       => $nt_venue,
+                                        'town'        => $nt_town,
+                                        'address'     => $nt_addr,
+                                        'contact'     => $nt_contact,
+                                        'poster'      => $nt_poster,
+                                        'status'      => $nt_ev->post_status === 'publish' ? 'publish' : 'draft',
+                                    ];
+                                ?>
+                                    <tr style="border-bottom: 1px solid var(--ep-slate-200);">
+                                        <td style="padding: 1rem;">
+                                            <a href="<?php echo esc_url(get_permalink($nt_id)); ?>" target="_blank" style="font-weight: 800; color: var(--ep-navy); text-decoration: none;">
+                                                <?php echo esc_html($nt_ev->post_title); ?> &rarr;
+                                            </a>
+                                            <div style="font-size: 0.8rem; color: var(--ep-teal-dark); font-weight: 700; margin-top: 2px;">
+                                                🏷️ <?php echo esc_html($nt_cat_name); ?>
+                                            </div>
+                                        </td>
+                                        <td style="padding: 1rem;">
+                                            <strong style="color: var(--ep-navy);"><?php echo esc_html(ucwords(str_replace('-', ' ', $nt_town))); ?></strong>
+                                            <div style="font-size: 0.82rem; color: #64748B;"><?php echo esc_html($nt_venue); ?></div>
+                                        </td>
+                                        <td style="padding: 1rem;">
+                                            <strong><?php echo esc_html($nt_date ?: 'TBA'); ?></strong>
+                                            <div style="font-size: 0.8rem; color: #64748B;"><?php echo esc_html($nt_time); ?></div>
+                                        </td>
+                                        <td style="padding: 1rem;">
+                                            <span style="background: #ECFDF5; color: #047857; border: 1px solid #A7F3D0; padding: 3px 10px; border-radius: 999px; font-size: 0.75rem; font-weight: 800;">
+                                                FREE ENTRY – NO TICKET REQUIRED
+                                            </span>
+                                        </td>
+                                        <td style="padding: 1rem;">
+                                            <?php if ($nt_ev->post_status === 'publish') : ?>
+                                                <span style="background: rgba(16,185,129,0.12); color: #047857; padding: 3px 10px; border-radius: 999px; font-size: 0.78rem; font-weight: 700;">● Published</span>
+                                            <?php else : ?>
+                                                <span style="background: #F1F5F9; color: #64748B; padding: 3px 10px; border-radius: 999px; font-size: 0.78rem; font-weight: 700;">Draft</span>
+                                            <?php endif; ?>
+                                        </td>
+                                        <td style="padding: 1rem; text-align: right;">
+                                            <div style="display: inline-flex; gap: 0.45rem; flex-wrap: wrap; justify-content: flex-end;">
+                                                <a href="<?php echo esc_url(get_permalink($nt_id)); ?>" target="_blank" class="ep-btn ep-btn-sm ep-btn-outline" style="font-size: 0.78rem;">View</a>
+                                                <button type="button" class="ep-btn ep-btn-sm" style="background: #EFF6FF; color: #1D4ED8; border: 1px solid #BFDBFE; font-weight: 700; font-size: 0.78rem;" onclick='openAdminNonTicketedModal(<?php echo wp_json_encode($nt_edit_payload); ?>)'>
+                                                    Edit
+                                                </button>
+                                                <form method="POST" style="margin: 0;">
+                                                    <?php wp_nonce_field('ep_admin_action', 'ep_admin_nonce'); ?>
+                                                    <input type="hidden" name="ep_admin_action" value="toggle_non_ticketed_status">
+                                                    <input type="hidden" name="event_id" value="<?php echo esc_attr($nt_id); ?>">
+                                                    <button type="submit" class="ep-btn ep-btn-sm" style="background: #FFFBEB; color: #92400E; border: 1px solid #FDE68A; font-weight: 700; font-size: 0.78rem;">
+                                                        <?php echo ($nt_ev->post_status === 'publish') ? 'Unpublish' : 'Publish'; ?>
+                                                    </button>
+                                                </form>
+                                                <form method="POST" style="margin: 0;">
+                                                    <?php wp_nonce_field('ep_admin_action', 'ep_admin_nonce'); ?>
+                                                    <input type="hidden" name="ep_admin_action" value="delete_non_ticketed_event">
+                                                    <input type="hidden" name="event_id" value="<?php echo esc_attr($nt_id); ?>">
+                                                    <button type="button" class="ep-btn ep-btn-sm" style="background: rgba(239,68,68,0.1); color: #DC2626; border: 1px solid rgba(239,68,68,0.3); font-weight: 700; font-size: 0.78rem;" onclick="openAdminConfirmModal(this.form, {
+                                                        title: 'Delete Free Public Event',
+                                                        message: 'Move \'<?php echo esc_js($nt_ev->post_title); ?>\' to trash? It will immediately be removed from public listings.',
+                                                        confirmText: 'Delete Event',
+                                                        type: 'danger',
+                                                        icon: '🗑️'
+                                                    });">
+                                                        Delete
                                                     </button>
                                                 </form>
                                             </div>
@@ -1339,6 +1619,174 @@ function toggleRefundType(type) {
         </form>
     </div>
 </div>
+
+<!-- Admin Create / Edit Non-Ticketed Free Public Event Modal -->
+<div id="epAdminNonTicketedModal" style="display: none; position: fixed; inset: 0; background: rgba(6, 14, 32, 0.75); backdrop-filter: blur(6px); z-index: 99999; align-items: center; justify-content: center; padding: 1.5rem; overflow-y: auto;">
+    <div style="background: #ffffff; border-radius: 20px; max-width: 720px; width: 100%; max-height: 92vh; overflow-y: auto; box-shadow: 0 25px 60px rgba(0,0,0,0.35); border: 1px solid var(--ep-slate-200); animation: epModalPop 0.22s cubic-bezier(0.16, 1, 0.3, 1);">
+        <form id="epAdminNtForm" method="POST" enctype="multipart/form-data" style="margin: 0;">
+            <?php wp_nonce_field('ep_admin_action', 'ep_admin_nonce'); ?>
+            <input type="hidden" name="ep_admin_action" id="nt_form_action" value="create_non_ticketed_event">
+            <input type="hidden" name="nt_event_id" id="nt_event_id" value="0">
+
+            <div style="padding: 1.5rem 2rem; background: linear-gradient(135deg, #064E3B 0%, #0B1B3D 100%); color: #ffffff; display: flex; justify-content: space-between; align-items: center;">
+                <div>
+                    <span style="display: inline-block; background: rgba(16,185,129,0.2); color: #6EE7B7; font-size: 0.72rem; font-weight: 800; padding: 2px 8px; border-radius: 999px; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 4px;">
+                        Super Admin Event Uploader
+                    </span>
+                    <h3 id="nt_modal_title" style="margin: 0; font-size: 1.35rem; font-weight: 800;">Upload Non-Ticketed Free Public Event</h3>
+                </div>
+                <button type="button" onclick="closeAdminNonTicketedModal()" style="background: rgba(255,255,255,0.12); border: none; color: #fff; width: 34px; height: 34px; border-radius: 50%; font-size: 1.25rem; cursor: pointer;">&times;</button>
+            </div>
+
+            <div style="padding: 1.75rem 2rem; display: flex; flex-direction: column; gap: 1.15rem;">
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1rem;">
+                    <div>
+                        <label style="display: block; font-size: 0.82rem; font-weight: 700; color: var(--ep-navy); margin-bottom: 0.35rem;">Event Type *</label>
+                        <select name="nt_event_type" id="nt_event_type" style="width: 100%; padding: 0.7rem 0.9rem; border: 1px solid var(--ep-slate-200); border-radius: 8px; font-size: 0.92rem; background: #F8FAFC; font-weight: 700;">
+                            <option value="non_ticketed" selected>Non-Ticketed (Free Entry – No Ticket Required)</option>
+                            <option value="ticketed">Ticketed Event</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label style="display: block; font-size: 0.82rem; font-weight: 700; color: var(--ep-navy); margin-bottom: 0.35rem;">Publish Status *</label>
+                        <select name="nt_event_status" id="nt_event_status" style="width: 100%; padding: 0.7rem 0.9rem; border: 1px solid var(--ep-slate-200); border-radius: 8px; font-size: 0.92rem; background: #fff;">
+                            <option value="publish" selected>Publish Live Immediately</option>
+                            <option value="draft">Save as Draft</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div>
+                    <label style="display: block; font-size: 0.82rem; font-weight: 700; color: var(--ep-navy); margin-bottom: 0.35rem;">Event Title *</label>
+                    <input type="text" name="nt_event_title" id="nt_event_title" required placeholder="e.g. Windhoek Community Heritage Day" style="width: 100%; padding: 0.7rem 0.9rem; border: 1px solid var(--ep-slate-200); border-radius: 8px; font-size: 0.95rem;">
+                </div>
+
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1rem;">
+                    <div>
+                        <label style="display: block; font-size: 0.82rem; font-weight: 700; color: var(--ep-navy); margin-bottom: 0.35rem;">Category *</label>
+                        <select name="nt_event_category" id="nt_event_category" required style="width: 100%; padding: 0.7rem 0.9rem; border: 1px solid var(--ep-slate-200); border-radius: 8px; font-size: 0.92rem; background: #fff;">
+                            <option value="">Select Category</option>
+                            <?php foreach ($admin_categories as $cat) : ?>
+                                <option value="<?php echo esc_attr($cat->slug); ?>"><?php echo esc_html($cat->name); ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div>
+                        <label style="display: block; font-size: 0.82rem; font-weight: 700; color: var(--ep-navy); margin-bottom: 0.35rem;">Town / Region *</label>
+                        <select name="nt_event_town" id="nt_event_town" required style="width: 100%; padding: 0.7rem 0.9rem; border: 1px solid var(--ep-slate-200); border-radius: 8px; font-size: 0.92rem; background: #fff;">
+                            <?php foreach ($admin_towns as $t_slug => $t_label) : ?>
+                                <option value="<?php echo esc_attr($t_slug); ?>"><?php echo esc_html($t_label); ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                </div>
+
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1rem;">
+                    <div>
+                        <label style="display: block; font-size: 0.82rem; font-weight: 700; color: var(--ep-navy); margin-bottom: 0.35rem;">Event Date *</label>
+                        <input type="date" name="nt_event_date" id="nt_event_date" required style="width: 100%; padding: 0.7rem 0.9rem; border: 1px solid var(--ep-slate-200); border-radius: 8px; font-size: 0.92rem;">
+                    </div>
+                    <div>
+                        <label style="display: block; font-size: 0.82rem; font-weight: 700; color: var(--ep-navy); margin-bottom: 0.35rem;">Start Time *</label>
+                        <input type="time" name="nt_event_start_time" id="nt_event_start_time" value="09:00" required style="width: 100%; padding: 0.7rem 0.9rem; border: 1px solid var(--ep-slate-200); border-radius: 8px; font-size: 0.92rem;">
+                    </div>
+                    <div>
+                        <label style="display: block; font-size: 0.82rem; font-weight: 700; color: var(--ep-navy); margin-bottom: 0.35rem;">End Time *</label>
+                        <input type="time" name="nt_event_end_time" id="nt_event_end_time" value="17:00" required style="width: 100%; padding: 0.7rem 0.9rem; border: 1px solid var(--ep-slate-200); border-radius: 8px; font-size: 0.92rem;">
+                    </div>
+                </div>
+
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1rem;">
+                    <div>
+                        <label style="display: block; font-size: 0.82rem; font-weight: 700; color: var(--ep-navy); margin-bottom: 0.35rem;">Venue Name *</label>
+                        <input type="text" name="nt_event_venue" id="nt_event_venue" required placeholder="e.g. Zoo Park Amphitheatre" style="width: 100%; padding: 0.7rem 0.9rem; border: 1px solid var(--ep-slate-200); border-radius: 8px; font-size: 0.92rem;">
+                    </div>
+                    <div>
+                        <label style="display: block; font-size: 0.82rem; font-weight: 700; color: var(--ep-navy); margin-bottom: 0.35rem;">Street / Physical Address</label>
+                        <input type="text" name="nt_event_address" id="nt_event_address" placeholder="e.g. Independence Avenue, Windhoek" style="width: 100%; padding: 0.7rem 0.9rem; border: 1px solid var(--ep-slate-200); border-radius: 8px; font-size: 0.92rem;">
+                    </div>
+                </div>
+
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1rem;">
+                    <div>
+                        <label style="display: block; font-size: 0.82rem; font-weight: 700; color: var(--ep-navy); margin-bottom: 0.35rem;">Contact Details (Phone / Email)</label>
+                        <input type="text" name="nt_event_contact" id="nt_event_contact" placeholder="e.g. +264 61 290 2000 / info@town.na" style="width: 100%; padding: 0.7rem 0.9rem; border: 1px solid var(--ep-slate-200); border-radius: 8px; font-size: 0.92rem;">
+                    </div>
+                    <div>
+                        <label style="display: block; font-size: 0.82rem; font-weight: 700; color: var(--ep-navy); margin-bottom: 0.35rem;">Poster Image Upload</label>
+                        <input type="file" name="nt_event_poster_file" accept="image/*" style="width: 100%; padding: 0.5rem 0.75rem; border: 1px solid var(--ep-slate-200); border-radius: 8px; font-size: 0.85rem; background: #fff;">
+                    </div>
+                </div>
+
+                <div>
+                    <label style="display: block; font-size: 0.82rem; font-weight: 700; color: var(--ep-navy); margin-bottom: 0.35rem;">Or Poster Image URL (Optional)</label>
+                    <input type="url" name="nt_event_poster" id="nt_event_poster" placeholder="https://domain.com.na/poster.jpg" style="width: 100%; padding: 0.65rem 0.9rem; border: 1px solid var(--ep-slate-200); border-radius: 8px; font-size: 0.88rem;">
+                </div>
+
+                <div>
+                    <label style="display: block; font-size: 0.82rem; font-weight: 700; color: var(--ep-navy); margin-bottom: 0.35rem;">Event Description</label>
+                    <textarea name="nt_event_description" id="nt_event_description" rows="4" placeholder="Describe the public event, programme highlights, and free entry details..." style="width: 100%; padding: 0.7rem 0.9rem; border: 1px solid var(--ep-slate-200); border-radius: 8px; font-size: 0.92rem;"></textarea>
+                </div>
+
+                <div style="background: #ECFDF5; border: 1px solid #A7F3D0; border-radius: 10px; padding: 0.85rem 1rem; font-size: 0.85rem; color: #065F46;">
+                    <strong>✓ Non-Ticketed Mode:</strong> No ticket tiers, pricing, checkout, or QR codes will be generated. The public listing will display <strong>FREE ENTRY – NO TICKET REQUIRED</strong>.
+                </div>
+            </div>
+
+            <div style="padding: 1.25rem 2rem 1.75rem; background: #F8FAFC; border-top: 1px solid #E2E8F0; display: flex; gap: 0.75rem; justify-content: flex-end;">
+                <button type="button" onclick="closeAdminNonTicketedModal()" class="ep-btn ep-btn-sm" style="background: #ffffff; color: #475569; border: 1px solid #CBD5E1; font-weight: 600; padding: 0.6rem 1.35rem; border-radius: 8px; cursor: pointer;">
+                    Cancel
+                </button>
+                <button type="submit" id="nt_submit_btn" class="ep-btn ep-btn-sm" style="background: #10B981; color: #ffffff; font-weight: 800; padding: 0.65rem 1.65rem; border-radius: 8px; border: none; cursor: pointer;">
+                    Publish Public Event &rarr;
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+function openAdminNonTicketedModal(data) {
+    const modal = document.getElementById('epAdminNonTicketedModal');
+    const form = document.getElementById('epAdminNtForm');
+    if (!modal || !form) return;
+
+    if (data && data.id) {
+        document.getElementById('nt_form_action').value = 'edit_non_ticketed_event';
+        document.getElementById('nt_event_id').value = data.id;
+        document.getElementById('nt_modal_title').textContent = 'Edit Non-Ticketed Public Event';
+        document.getElementById('nt_submit_btn').textContent = 'Save Changes →';
+        document.getElementById('nt_event_type').value = data.event_type || 'non_ticketed';
+        document.getElementById('nt_event_status').value = data.status || 'publish';
+        document.getElementById('nt_event_title').value = data.title || '';
+        document.getElementById('nt_event_category').value = data.category || '';
+        document.getElementById('nt_event_town').value = data.town || 'windhoek';
+        document.getElementById('nt_event_date').value = data.date || '';
+        document.getElementById('nt_event_start_time').value = data.start_time || '09:00';
+        document.getElementById('nt_event_end_time').value = data.end_time || '17:00';
+        document.getElementById('nt_event_venue').value = data.venue || '';
+        document.getElementById('nt_event_address').value = data.address || '';
+        document.getElementById('nt_event_contact').value = data.contact || '';
+        document.getElementById('nt_event_poster').value = data.poster || '';
+        document.getElementById('nt_event_description').value = data.description || '';
+    } else {
+        form.reset();
+        document.getElementById('nt_form_action').value = 'create_non_ticketed_event';
+        document.getElementById('nt_event_id').value = '0';
+        document.getElementById('nt_event_type').value = 'non_ticketed';
+        document.getElementById('nt_event_status').value = 'publish';
+        document.getElementById('nt_modal_title').textContent = 'Upload Non-Ticketed Free Public Event';
+        document.getElementById('nt_submit_btn').textContent = 'Publish Public Event →';
+    }
+
+    modal.style.display = 'flex';
+}
+
+function closeAdminNonTicketedModal() {
+    const modal = document.getElementById('epAdminNonTicketedModal');
+    if (modal) modal.style.display = 'none';
+}
+</script>
 </script>
 
 <?php

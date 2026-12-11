@@ -22,16 +22,61 @@ if not errorlevel 1 (
 )
 echo.
 
-:: 2. Launch PHP Web Server
+:: 2. Locate PHP Binary (LocalWP lightning-services, XAMPP, Laragon, C:\php, or PATH)
 echo [2/3] Starting EventPass Web Server on http://localhost:8080 ...
-set "PHP_BIN=C:\Users\USER A\AppData\Roaming\Local\lightning-services\php-8.2.29+0\bin\win64\php.exe"
+set "PHP_BIN="
 set "PHP_INI=%~dp0php.ini"
 set "WP_DIR=%~dp0wordpress"
 set "ROUTER=%~dp0wordpress\router.php"
 
-if not exist "%PHP_BIN%" (
-    set "PHP_BIN=php.exe"
+if exist "C:\Users\USER A\AppData\Roaming\Local\lightning-services\php-8.2.29+0\bin\win64\php.exe" (
+    set "PHP_BIN=C:\Users\USER A\AppData\Roaming\Local\lightning-services\php-8.2.29+0\bin\win64\php.exe"
 )
+
+if not defined PHP_BIN (
+    for /f "delims=" %%F in ('dir /b /s "%APPDATA%\Local\lightning-services\php.exe" 2^>nul') do (
+        if not defined PHP_BIN set "PHP_BIN=%%F"
+    )
+)
+
+if not defined PHP_BIN (
+    for %%P in (
+        "C:\xampp\php\php.exe"
+        "C:\php\php.exe"
+        "C:\tools\php\php.exe"
+    ) do (
+        if not defined PHP_BIN if exist %%~P set "PHP_BIN=%%~P"
+    )
+)
+
+if not defined PHP_BIN (
+    for /f "delims=" %%F in ('dir /b /s "C:\laragon\bin\php\php.exe" 2^>nul') do (
+        if not defined PHP_BIN set "PHP_BIN=%%F"
+    )
+)
+
+if not defined PHP_BIN (
+    for /f "delims=" %%F in ('dir /b /s "%LOCALAPPDATA%\Microsoft\WinGet\Packages\php.exe" 2^>nul') do (
+        if not defined PHP_BIN set "PHP_BIN=%%F"
+    )
+)
+
+if not defined PHP_BIN (
+    for /f "delims=" %%F in ('where php.exe 2^>nul') do (
+        if not defined PHP_BIN set "PHP_BIN=%%F"
+    )
+)
+
+if not defined PHP_BIN (
+    echo [ERROR] Could not find php.exe on this system.
+    echo         Checked: LocalWP lightning-services, C:\xampp\php, C:\laragon\bin\php, C:\php, and PATH.
+    echo         Please install PHP 8.2+ ^(e.g. winget install PHP.PHP.8.2^) or add php.exe to PATH.
+    pause
+    exit /b 1
+)
+
+for %%D in ("%PHP_BIN%") do set "PHP_EXT_DIR=%%~dpDext"
+echo [OK] Using PHP: %PHP_BIN%
 
 :: 3. Open Browser only after port 8080 is listening
 echo [3/3] Waiting for web server on port 8080 before opening browser...
@@ -52,6 +97,10 @@ echo   Press Ctrl+C to stop the server at any time.
 echo ============================================================================
 echo.
 
-"%PHP_BIN%" -c "%PHP_INI%" -S 127.0.0.1:8080 -t "%WP_DIR%" "%ROUTER%"
+if exist "%PHP_EXT_DIR%" (
+    "%PHP_BIN%" -c "%PHP_INI%" -d "extension_dir=%PHP_EXT_DIR%" -S 127.0.0.1:8080 -t "%WP_DIR%" "%ROUTER%"
+) else (
+    "%PHP_BIN%" -c "%PHP_INI%" -S 127.0.0.1:8080 -t "%WP_DIR%" "%ROUTER%"
+)
 
 pause

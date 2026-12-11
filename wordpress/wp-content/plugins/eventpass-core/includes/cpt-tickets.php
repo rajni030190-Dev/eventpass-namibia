@@ -44,6 +44,10 @@ function eventpass_mutate_event_tiers($event_id, $tier_key, callable $mutator) {
         return new WP_Error('invalid_event', __('Invalid event ID.', 'eventpass-core'));
     }
 
+    if (function_exists('eventpass_is_non_ticketed_event') && eventpass_is_non_ticketed_event($event_id)) {
+        return new WP_Error('non_ticketed_event', __('This is a free non-ticketed public event. No ticket reservation is required.', 'eventpass-core'));
+    }
+
     $lock_name = "ep_inv_{$event_id}";
     $acquired  = $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, 10)', $lock_name));
     if ((string) $acquired !== '1') {
@@ -188,6 +192,9 @@ function eventpass_release_tickets($event_id, $tier_key, $quantity) {
  * Issue a verified digital pass post in ep_ticket
  */
 function eventpass_issue_digital_pass($event_id, $tier_key, $user_id, $holder_name, $holder_email) {
+    if (function_exists('eventpass_is_non_ticketed_event') && eventpass_is_non_ticketed_event($event_id)) {
+        return false;
+    }
     $tiers = get_post_meta($event_id, '_ep_ticket_tiers', true);
     $tier = $tiers[$tier_key] ?? [];
     $tier_name = $tier['name'] ?? 'General Admission';

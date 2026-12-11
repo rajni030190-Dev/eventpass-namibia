@@ -109,6 +109,10 @@ function eventpass_ep_event_custom_column($column, $post_id) {
             break;
 
         case 'event_pricing':
+            if (eventpass_is_non_ticketed_event($post_id)) {
+                echo '<span style="background:#ECFDF5; color:#047857; padding:2px 8px; border-radius:999px; font-weight:700; font-size:11px;">FREE ENTRY</span>';
+                break;
+            }
             $min = get_post_meta($post_id, '_ep_min_price', true);
             if ($min !== '') {
                 echo '<strong>N$ ' . number_format((float)$min, 2) . '</strong>';
@@ -118,6 +122,10 @@ function eventpass_ep_event_custom_column($column, $post_id) {
             break;
 
         case 'event_capacity':
+            if (eventpass_is_non_ticketed_event($post_id)) {
+                echo '<span style="color:#047857; font-weight:600; font-size:0.85rem;">Non-Ticketed</span>';
+                break;
+            }
             $tiers = get_post_meta($post_id, '_ep_ticket_tiers', true);
             if (is_array($tiers) && !empty($tiers)) {
                 $total_cap = 0;
@@ -136,9 +144,81 @@ function eventpass_ep_event_custom_column($column, $post_id) {
 add_action('manage_ep_event_posts_custom_column', 'eventpass_ep_event_custom_column', 10, 2);
 
 /**
+ * Helper: Return event type ('ticketed' or 'non_ticketed')
+ */
+function eventpass_get_event_type($event_id) {
+    $type = get_post_meta(intval($event_id), '_ep_event_type', true);
+    return ($type === 'non_ticketed') ? 'non_ticketed' : 'ticketed';
+}
+
+/**
+ * Helper: Check whether an event is a non-ticketed free public event
+ */
+function eventpass_is_non_ticketed_event($event_id) {
+    return eventpass_get_event_type($event_id) === 'non_ticketed';
+}
+
+/**
+ * Helper: Canonical list of Namibian towns and regions
+ */
+function eventpass_get_namibian_towns() {
+    return [
+        'windhoek'      => 'Windhoek (Khomas)',
+        'swakopmund'    => 'Swakopmund (Erongo)',
+        'walvis-bay'    => 'Walvis Bay (Erongo)',
+        'oshakati'      => 'Oshakati (Oshana)',
+        'rundu'         => 'Rundu (Kavango East)',
+        'katima-mulilo' => 'Katima Mulilo (Zambezi)',
+        'otjiwarongo'   => 'Otjiwarongo (Otjozondjupa)',
+        'keetmanshoop'  => 'Keetmanshoop (Karas)',
+        'luderitz'      => 'Lüderitz (Karas)',
+        'gobabis'       => 'Gobabis (Omaheke)',
+        'ongwediva'     => 'Ongwediva (Oshana)',
+        'tsumeb'        => 'Tsumeb (Oshikoto)',
+        'okahandja'     => 'Okahandja (Otjozondjupa)',
+        'rehoboth'      => 'Rehoboth (Hardap)',
+        'mariental'     => 'Mariental (Hardap)',
+        'outapi'        => 'Outapi (Omusati)',
+        'opuwo'         => 'Opuwo (Kunene)',
+    ];
+}
+
+/**
+ * Safe one-time migration: ensure all existing ep_event records have _ep_event_type set
+ */
+function eventpass_maybe_migrate_event_types() {
+    if (get_option('ep_event_type_migrated_v1')) {
+        return;
+    }
+
+    $existing_events = get_posts([
+        'post_type'      => 'ep_event',
+        'post_status'    => 'any',
+        'posts_per_page' => -1,
+        'fields'         => 'ids',
+        'meta_query'     => [
+            [
+                'key'     => '_ep_event_type',
+                'compare' => 'NOT EXISTS',
+            ],
+        ],
+    ]);
+
+    foreach ($existing_events as $ev_id) {
+        update_post_meta($ev_id, '_ep_event_type', 'ticketed');
+    }
+
+    update_option('ep_event_type_migrated_v1', '1', true);
+}
+add_action('init', 'eventpass_maybe_migrate_event_types', 20);
+
+/**
  * Helper: Retrieve structured ticket tiers for an event
  */
 function eventpass_get_event_tiers($event_id) {
+    if (eventpass_is_non_ticketed_event($event_id)) {
+        return [];
+    }
     $tiers = get_post_meta($event_id, '_ep_ticket_tiers', true);
     if (!is_array($tiers)) {
         return [];
@@ -150,6 +230,9 @@ function eventpass_get_event_tiers($event_id) {
  * Helper: Retrieve minimum ticket price for an event
  */
 function eventpass_get_min_ticket_price($event_id) {
+    if (eventpass_is_non_ticketed_event($event_id)) {
+        return 0.0;
+    }
     $min = get_post_meta($event_id, '_ep_min_price', true);
     if ($min !== '') {
         return (float) $min;

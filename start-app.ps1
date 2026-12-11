@@ -15,8 +15,33 @@ if ($mysqlService -and $mysqlService.Status -ne 'Running') {
 }
 Write-Host "[OK] MySQL 8.0 service is active on port 3306." -ForegroundColor Green
 
-# 2. PHP Paths
-$php = "C:\Users\USER A\AppData\Roaming\Local\lightning-services\php-8.2.29+0\bin\win64\php.exe"
+# 2. Locate PHP Binary
+$phpCandidates = @(
+    "C:\Users\USER A\AppData\Roaming\Local\lightning-services\php-8.2.29+0\bin\win64\php.exe",
+    "C:\xampp\php\php.exe",
+    "C:\php\php.exe",
+    "C:\tools\php\php.exe"
+)
+$php = $phpCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+
+if (-not $php) {
+    $php = Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packages", "$env:APPDATA\Local\lightning-services", "C:\laragon\bin\php" -Filter "php.exe" -Recurse -ErrorAction SilentlyContinue |
+        Select-Object -ExpandProperty FullName -First 1
+}
+
+if (-not $php) {
+    $cmd = Get-Command php.exe -ErrorAction SilentlyContinue
+    if ($cmd) { $php = $cmd.Source }
+}
+
+if (-not $php) {
+    Write-Host "[ERROR] Could not find php.exe. Please install PHP 8.2+ or add php.exe to PATH." -ForegroundColor Red
+    exit 1
+}
+
+$phpExtDir = Join-Path (Split-Path $php -Parent) "ext"
+Write-Host "[OK] Using PHP: $php" -ForegroundColor Green
+
 $ini = Join-Path $PSScriptRoot "php.ini"
 $docroot = Join-Path $PSScriptRoot "wordpress"
 $router = Join-Path $PSScriptRoot "wordpress\router.php"
@@ -38,4 +63,8 @@ Start-Job -ScriptBlock {
 Write-Host "`nEventPass Namibia is running at http://localhost:8080" -ForegroundColor Green
 Write-Host "Press Ctrl+C to terminate the web server.`n" -ForegroundColor DarkGray
 
-& $php -c $ini -S 127.0.0.1:8080 -t $docroot $router
+if (Test-Path $phpExtDir) {
+    & $php -c $ini -d "extension_dir=$phpExtDir" -S 127.0.0.1:8080 -t $docroot $router
+} else {
+    & $php -c $ini -S 127.0.0.1:8080 -t $docroot $router
+}

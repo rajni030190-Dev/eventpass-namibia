@@ -145,6 +145,10 @@ function eventpass_create_order($args) {
         return new WP_Error('invalid_event', __('Invalid event ID provided for booking.', 'eventpass-core'));
     }
 
+    if (function_exists('eventpass_is_non_ticketed_event') && eventpass_is_non_ticketed_event($event_id)) {
+        return new WP_Error('non_ticketed_event', __('This is a free non-ticketed public event. No booking or ticket purchase is required.', 'eventpass-core'));
+    }
+
     if (empty($customer_name) || empty($customer_email)) {
         return new WP_Error('missing_contact', __('Customer full name and email are required.', 'eventpass-core'));
     }

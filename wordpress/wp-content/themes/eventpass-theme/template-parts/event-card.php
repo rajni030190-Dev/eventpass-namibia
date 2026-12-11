@@ -20,12 +20,16 @@ $venue_meta  = get_post_meta($event_id, '_ep_event_venue', true);
 $town_meta   = get_post_meta($event_id, '_ep_event_town', true);
 $venue       = $args['venue'] ?? ($venue_meta ? ($venue_meta . ($town_meta ? ', ' . ucfirst($town_meta) : '')) : 'Windhoek, Namibia');
 
+$is_non_ticketed = function_exists('eventpass_is_non_ticketed_event') && eventpass_is_non_ticketed_event($event_id);
 $min_price   = get_post_meta($event_id, '_ep_min_price', true);
-$price       = $args['price'] ?? ($min_price !== '' ? ('N$ ' . number_format((float)$min_price, 2)) : 'N$ 150.00');
+$price       = $is_non_ticketed
+    ? 'FREE ENTRY'
+    : ($args['price'] ?? ($min_price !== '' ? ('N$ ' . number_format((float)$min_price, 2)) : 'N$ 150.00'));
 
 $thumb_url   = get_the_post_thumbnail_url($event_id, 'ep-event-card');
 $custom_img  = get_post_meta($event_id, '_ep_event_image', true);
-$image       = $args['image'] ?? ($thumb_url ?: ($custom_img ?: get_template_directory_uri() . '/assets/images/hero/concert-lights.jpg'));
+$poster_img  = get_post_meta($event_id, '_ep_event_poster', true);
+$image       = $args['image'] ?? ($thumb_url ?: ($custom_img ?: ($poster_img ?: get_template_directory_uri() . '/assets/images/hero/concert-lights.jpg')));
 
 $is_featured = $args['is_featured'] ?? (bool) get_post_meta($event_id, '_ep_is_featured', true);
 $permalink   = esc_url(get_permalink($event_id));
@@ -37,6 +41,11 @@ $permalink   = esc_url(get_permalink($event_id));
             <img src="<?php echo esc_url($image); ?>" alt="<?php echo esc_attr($title); ?>" loading="lazy">
         </a>
         <span class="ep-category-badge ep-cat-<?php echo esc_attr($cat_slug); ?>"><?php echo esc_html($category); ?></span>
+        <?php if ($is_non_ticketed) : ?>
+            <span style="position: absolute; bottom: 10px; left: 10px; background: #059669; color: #ffffff; font-size: 0.7rem; font-weight: 800; padding: 0.3rem 0.65rem; border-radius: 999px; letter-spacing: 0.4px; box-shadow: 0 2px 8px rgba(0,0,0,0.3);">
+                FREE ENTRY – NO TICKET REQUIRED
+            </span>
+        <?php endif; ?>
         <div class="ep-date-badge">
             <span class="month"><?php echo esc_html($month); ?></span>
             <span class="day"><?php echo esc_html($day); ?></span>
@@ -62,13 +71,23 @@ $permalink   = esc_url(get_permalink($event_id));
         </div>
 
         <div class="ep-card-footer">
-            <div>
-                <span class="ep-price-label">Tickets from</span>
-                <span class="ep-price-value"><?php echo esc_html($price); ?></span>
-            </div>
-            <a href="<?php echo $permalink; ?>" class="ep-btn ep-btn-primary ep-btn-book ep-btn-sm">
-                <span>Book Tickets &rarr;</span>
-            </a>
+            <?php if ($is_non_ticketed) : ?>
+                <div>
+                    <span class="ep-price-label" style="color: #047857; font-weight: 700;">Public Event</span>
+                    <span class="ep-price-value" style="color: #059669;">FREE ENTRY</span>
+                </div>
+                <a href="<?php echo $permalink; ?>" class="ep-btn ep-btn-primary ep-btn-book ep-btn-sm" style="background: #059669; border-color: #059669;">
+                    <span>View Details &rarr;</span>
+                </a>
+            <?php else : ?>
+                <div>
+                    <span class="ep-price-label">Tickets from</span>
+                    <span class="ep-price-value"><?php echo esc_html($price); ?></span>
+                </div>
+                <a href="<?php echo $permalink; ?>" class="ep-btn ep-btn-primary ep-btn-book ep-btn-sm">
+                    <span>Book Tickets &rarr;</span>
+                </a>
+            <?php endif; ?>
         </div>
     </div>
 </div>

@@ -39,11 +39,16 @@ if ($event_post && $event_post->post_type === 'ep_event') {
         </a>
     </div>
 <?php else : 
+    $is_non_ticketed = function_exists('eventpass_is_non_ticketed_event') && eventpass_is_non_ticketed_event($event_id);
+
     // Extract database attributes
     $title       = get_the_title($event_id);
     $description = apply_filters('the_content', $event_post->post_content);
     if (empty(trim($description))) {
-        $description = get_post_meta($event_id, '_ep_event_description', true) ?: 'Join us for this premier Namibian event. Tickets are available online with instant contactless QR verification.';
+        $default_desc = $is_non_ticketed
+            ? 'Join us for this free public community event in Namibia. Entry is open to the public with no ticket or booking required.'
+            : 'Join us for this premier Namibian event. Tickets are available online with instant contactless QR verification.';
+        $description = get_post_meta($event_id, '_ep_event_description', true) ?: $default_desc;
     }
 
     $terms       = get_the_terms($event_id, 'ep_event_category');
@@ -54,7 +59,8 @@ if ($event_post && $event_post->post_type === 'ep_event') {
     $time_meta   = get_post_meta($event_id, '_ep_event_time', true) ?: 'Gates open 2 hours prior to show';
     $venue_meta  = get_post_meta($event_id, '_ep_event_venue', true) ?: 'Independence Stadium';
     $town_meta   = get_post_meta($event_id, '_ep_event_town', true) ?: 'Windhoek';
-    $address     = $venue_meta . ', ' . ucfirst($town_meta) . ', Namibia';
+    $street_addr = get_post_meta($event_id, '_ep_event_address', true);
+    $address     = ($street_addr ? ($street_addr . ', ') : '') . $venue_meta . ', ' . ucwords(str_replace('-', ' ', $town_meta)) . ', Namibia';
 
     $org_name    = get_post_meta($event_id, '_ep_event_organizer_name', true) ?: (get_post_meta($event_id, '_ep_event_organiser', true) ?: get_the_author_meta('display_name', $event_post->post_author));
     $org_contact = get_post_meta($event_id, '_ep_event_organizer_email', true) ?: (get_post_meta($event_id, '_ep_event_contact', true) ?: 'events@eventpass.com.na');
@@ -141,35 +147,49 @@ if ($event_post && $event_post->post_type === 'ep_event') {
         }
     }
 
-    // Retrieve database ticket tiers
-    $tiers = eventpass_get_event_tiers($event_id);
-    if (empty($tiers)) {
-        // Fallback default tier
-        $tiers = [
-            'general' => [
-                'id'                 => 'general',
-                'name'               => 'General Admission',
-                'price'              => 250.00,
-                'total_quantity'     => 500,
-                'available_quantity' => 500,
-                'sold_quantity'      => 0,
-                'desc'               => 'Standard event entry with access to main arena and food court.'
-            ]
-        ];
+    // Retrieve database ticket tiers (ticketed events only)
+    $tiers = [];
+    if (!$is_non_ticketed) {
+        $tiers = eventpass_get_event_tiers($event_id);
+        if (empty($tiers)) {
+            // Fallback default tier
+            $tiers = [
+                'general' => [
+                    'id'                 => 'general',
+                    'name'               => 'General Admission',
+                    'price'              => 250.00,
+                    'total_quantity'     => 500,
+                    'available_quantity' => 500,
+                    'sold_quantity'      => 0,
+                    'desc'               => 'Standard event entry with access to main arena and food court.'
+                ]
+            ];
+        }
     }
 
     // Schema.org Event Structured Data (SOW Module 20)
     $schema_offers = [];
-    foreach ($tiers as $tier_id => $tier_info) {
+    if ($is_non_ticketed) {
         $schema_offers[] = [
             '@type'         => 'Offer',
-            'name'          => $tier_info['name'] ?? 'Ticket',
-            'price'         => floatval($tier_info['price'] ?? 0),
+            'name'          => 'Free Public Entry (No Ticket Required)',
+            'price'         => 0,
             'priceCurrency' => 'NAD',
-            'availability'  => (intval($tier_info['available_quantity'] ?? 0) > 0) ? 'https://schema.org/InStock' : 'https://schema.org/SoldOut',
+            'availability'  => 'https://schema.org/InStock',
             'url'           => get_permalink($event_id),
-            'validFrom'     => date('c', strtotime($event_post->post_date)),
         ];
+    } else {
+        foreach ($tiers as $tier_id => $tier_info) {
+            $schema_offers[] = [
+                '@type'         => 'Offer',
+                'name'          => $tier_info['name'] ?? 'Ticket',
+                'price'         => floatval($tier_info['price'] ?? 0),
+                'priceCurrency' => 'NAD',
+                'availability'  => (intval($tier_info['available_quantity'] ?? 0) > 0) ? 'https://schema.org/InStock' : 'https://schema.org/SoldOut',
+                'url'           => get_permalink($event_id),
+                'validFrom'     => date('c', strtotime($event_post->post_date)),
+            ];
+        }
     }
 
     $schema_event = [
@@ -219,9 +239,16 @@ if ($event_post && $event_post->post_type === 'ep_event') {
 
         <div class="container" style="position: relative; margin-top: -160px; padding-bottom: 3.5rem;">
             <div style="max-width: 820px;">
-                <span class="ep-category-badge ep-cat-<?php echo esc_attr($cat_slug); ?>" style="position: static; display: inline-block; margin-bottom: 1rem; font-size: 0.85rem; padding: 0.35rem 0.9rem;">
-                    <?php echo esc_html($category); ?>
-                </span>
+                <div style="display: flex; gap: 0.6rem; flex-wrap: wrap; align-items: center; margin-bottom: 1rem;">
+                    <span class="ep-category-badge ep-cat-<?php echo esc_attr($cat_slug); ?>" style="position: static; display: inline-block; font-size: 0.85rem; padding: 0.35rem 0.9rem;">
+                        <?php echo esc_html($category); ?>
+                    </span>
+                    <?php if ($is_non_ticketed) : ?>
+                        <span style="background: #059669; color: #ffffff; font-size: 0.8rem; font-weight: 800; padding: 0.35rem 0.95rem; border-radius: 999px; letter-spacing: 0.5px; box-shadow: 0 2px 10px rgba(5,150,105,0.4);">
+                            FREE ENTRY – NO TICKET REQUIRED
+                        </span>
+                    <?php endif; ?>
+                </div>
                 <h1 style="font-size: clamp(2rem, 4vw, 3rem); font-weight: 900; line-height: 1.2; margin: 0 0 1rem;">
                     <?php echo esc_html($title); ?>
                 </h1>
@@ -298,7 +325,9 @@ if ($event_post && $event_post->post_type === 'ep_event') {
                         <div>
                             <span style="font-size: 0.8rem; text-transform: uppercase; color: var(--ep-slate-600); font-weight: 700; display: block; margin-bottom: 0.25rem;">Venue Location</span>
                             <strong style="color: var(--ep-navy); font-size: 1rem;"><?php echo esc_html($venue_meta); ?></strong>
-                            <span style="display: block; font-size: 0.85rem; color: var(--ep-slate-600); margin-top: 0.2rem;"><?php echo esc_html(ucfirst($town_meta)); ?>, Namibia</span>
+                            <span style="display: block; font-size: 0.85rem; color: var(--ep-slate-600); margin-top: 0.2rem;">
+                                <?php echo esc_html(($street_addr ? $street_addr . ', ' : '') . ucwords(str_replace('-', ' ', $town_meta)) . ', Namibia'); ?>
+                            </span>
                         </div>
                     </div>
                 </div>
@@ -354,7 +383,11 @@ if ($event_post && $event_post->post_type === 'ep_event') {
                     <?php else : ?>
                         <div style="color: var(--ep-slate-600); font-size: 0.9rem; line-height: 1.6; background: var(--ep-slate-50); padding: 1rem 1.25rem; border-radius: 10px;">
                             <ul style="margin: 0; padding-left: 1.25rem; display: flex; flex-direction: column; gap: 0.35rem;">
-                                <li>Valid digital QR pass or printed EventPass ticket required for gate entry.</li>
+                                <?php if ($is_non_ticketed) : ?>
+                                    <li><strong>FREE ENTRY – NO TICKET REQUIRED:</strong> Open to the public with no booking or QR pass needed.</li>
+                                <?php else : ?>
+                                    <li>Valid digital QR pass or printed EventPass ticket required for gate entry.</li>
+                                <?php endif; ?>
                                 <li>Right of admission reserved by event management and venue security.</li>
                                 <li>Outside food, alcoholic beverages, and hazardous items are prohibited.</li>
                                 <li>Attendees agree to comply with standard venue code of conduct and safety guidelines.</li>
@@ -364,6 +397,7 @@ if ($event_post && $event_post->post_type === 'ep_event') {
                     <p style="margin: 0.75rem 0 0; font-size: 0.78rem; color: #64748B;">Subject to the overarching <a href="<?php echo esc_url(home_url('/terms-conditions')); ?>" target="_blank" style="color: var(--ep-teal-dark); text-decoration: underline;">EventPass Namibia Terms of Service</a>.</p>
                 </div>
 
+                <?php if (!$is_non_ticketed) : ?>
                 <!-- SOW 5.1: Refund & Ticket Cancellation Policy -->
                 <div style="margin-top: 1.5rem; background: #ffffff; border: 1px solid var(--ep-slate-200); border-radius: var(--ep-radius-lg); padding: 1.75rem; box-shadow: var(--ep-shadow-sm);">
                     <div style="display: flex; align-items: center; gap: 0.6rem; margin-bottom: 1rem;">
@@ -388,10 +422,55 @@ if ($event_post && $event_post->post_type === 'ep_event') {
                     <?php endif; ?>
                     <p style="margin: 0.75rem 0 0; font-size: 0.78rem; color: #64748B;">For inquiries or dispute assistance, review our <a href="<?php echo esc_url(home_url('/refund-cancellation')); ?>" target="_blank" style="color: var(--ep-teal-dark); text-decoration: underline;">Official Refund Policy</a> or contact support.</p>
                 </div>
+                <?php endif; ?>
             </div>
 
-            <!-- Right Column: Interactive Ticket Selection -->
+            <!-- Right Column: Dedicated Non-Ticketed Info OR Interactive Ticket Selection -->
             <div style="background: #ffffff; border: 1px solid var(--ep-slate-200); border-radius: var(--ep-radius-lg); padding: 2rem; box-shadow: var(--ep-shadow-lg); position: sticky; top: 100px;">
+                <?php if ($is_non_ticketed) : ?>
+                    <div style="background: #ECFDF5; border: 1px solid #A7F3D0; border-radius: 12px; padding: 1rem 1.25rem; margin-bottom: 1.5rem; text-align: center;">
+                        <span style="display: inline-block; background: #059669; color: #ffffff; font-size: 0.75rem; font-weight: 800; padding: 0.3rem 0.85rem; border-radius: 999px; letter-spacing: 0.5px; margin-bottom: 0.5rem;">
+                            FREE ENTRY – NO TICKET REQUIRED
+                        </span>
+                        <h3 style="font-size: 1.3rem; font-weight: 800; color: #064E3B; margin: 0.25rem 0;">Open Public Event</h3>
+                        <p style="font-size: 0.88rem; color: #065F46; margin: 0; line-height: 1.55;">
+                            No online booking, registration, or payment is required. Simply attend at the venue on the scheduled date.
+                        </p>
+                    </div>
+
+                    <div style="display: flex; flex-direction: column; gap: 0.9rem; margin-bottom: 1.5rem; font-size: 0.92rem;">
+                        <div style="display: flex; justify-content: space-between; gap: 1rem; padding-bottom: 0.75rem; border-bottom: 1px solid var(--ep-slate-100);">
+                            <span style="color: #64748B; font-weight: 600;">Date</span>
+                            <strong style="color: var(--ep-navy); text-align: right;"><?php echo esc_html($date_meta); ?></strong>
+                        </div>
+                        <div style="display: flex; justify-content: space-between; gap: 1rem; padding-bottom: 0.75rem; border-bottom: 1px solid var(--ep-slate-100);">
+                            <span style="color: #64748B; font-weight: 600;">Time</span>
+                            <strong style="color: var(--ep-navy); text-align: right;"><?php echo esc_html($time_meta); ?></strong>
+                        </div>
+                        <div style="display: flex; justify-content: space-between; gap: 1rem; padding-bottom: 0.75rem; border-bottom: 1px solid var(--ep-slate-100);">
+                            <span style="color: #64748B; font-weight: 600;">Town / Region</span>
+                            <strong style="color: var(--ep-navy); text-align: right;"><?php echo esc_html(ucwords(str_replace('-', ' ', $town_meta))); ?></strong>
+                        </div>
+                        <div style="display: flex; justify-content: space-between; gap: 1rem; padding-bottom: 0.75rem; border-bottom: 1px solid var(--ep-slate-100);">
+                            <span style="color: #64748B; font-weight: 600;">Venue</span>
+                            <strong style="color: var(--ep-navy); text-align: right;"><?php echo esc_html($venue_meta); ?></strong>
+                        </div>
+                        <?php if (!empty($street_addr)) : ?>
+                        <div style="display: flex; justify-content: space-between; gap: 1rem; padding-bottom: 0.75rem; border-bottom: 1px solid var(--ep-slate-100);">
+                            <span style="color: #64748B; font-weight: 600;">Address</span>
+                            <strong style="color: var(--ep-navy); text-align: right;"><?php echo esc_html($street_addr); ?></strong>
+                        </div>
+                        <?php endif; ?>
+                        <div style="display: flex; justify-content: space-between; gap: 1rem;">
+                            <span style="color: #64748B; font-weight: 600;">Contact</span>
+                            <strong style="color: var(--ep-teal-dark); text-align: right;"><?php echo esc_html($org_contact); ?></strong>
+                        </div>
+                    </div>
+
+                    <a href="<?php echo esc_url(home_url('/explore-events')); ?>" class="ep-btn ep-btn-outline" style="width: 100%; justify-content: center;">
+                        <span>&larr; Explore More Events</span>
+                    </a>
+                <?php else : ?>
                 <h3 style="font-size: 1.45rem; font-weight: 800; color: var(--ep-navy); margin-bottom: 0.5rem;">Select Your Passes</h3>
                 <p style="font-size: 0.88rem; color: var(--ep-slate-600); margin-bottom: 0.85rem;">Passes are issued with unique, contactless QR codes upon booking.</p>
 
@@ -480,6 +559,7 @@ if ($event_post && $event_post->post_type === 'ep_event') {
                         </div>
                     </div>
                 </form>
+                <?php endif; ?>
 
                 <!-- SOW 4.1: Social Media Sharing Functionality -->
                 <?php

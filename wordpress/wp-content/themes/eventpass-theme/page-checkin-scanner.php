@@ -32,13 +32,25 @@ if (!$is_admin && (!$is_organiser || in_array($org_status, ['pending', 'rejected
 
 get_header();
 
-// Query published events from database for gate assignment (filtered by organiser ownership unless Admin)
+// Query published ticketed events from database for gate assignment (filtered by organiser ownership unless Admin)
 $scanner_args = [
     'post_type'      => 'ep_event',
     'post_status'    => 'publish',
     'posts_per_page' => -1,
     'orderby'        => 'title',
-    'order'          => 'ASC'
+    'order'          => 'ASC',
+    'meta_query'     => [
+        'relation' => 'OR',
+        [
+            'key'     => '_ep_event_type',
+            'compare' => 'NOT EXISTS',
+        ],
+        [
+            'key'     => '_ep_event_type',
+            'value'   => 'non_ticketed',
+            'compare' => '!=',
+        ],
+    ],
 ];
 if (!$is_admin) {
     $scanner_args['author'] = $current_user->ID;

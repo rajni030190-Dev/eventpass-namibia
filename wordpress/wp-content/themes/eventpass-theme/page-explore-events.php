@@ -23,8 +23,19 @@ if (empty($db_categories)) {
 $search_query   = isset($_GET['keyword']) ? sanitize_text_field(trim($_GET['keyword'])) : '';
 $selected_cat   = isset($_GET['category']) ? sanitize_text_field(trim($_GET['category'])) : '';
 $selected_loc   = isset($_GET['location']) ? sanitize_text_field(trim($_GET['location'])) : '';
+$selected_date  = isset($_GET['event_date']) ? sanitize_text_field(trim($_GET['event_date'])) : '';
 $selected_price = isset($_GET['price']) ? sanitize_text_field(trim($_GET['price'])) : '';
+$selected_type  = isset($_GET['event_type']) ? sanitize_key(trim($_GET['event_type'])) : '';
 $paged          = (get_query_var('paged')) ? get_query_var('paged') : (isset($_GET['paged']) ? max(1, intval($_GET['paged'])) : 1);
+
+$explore_towns = function_exists('eventpass_get_namibian_towns') ? eventpass_get_namibian_towns() : [
+    'windhoek'      => 'Windhoek (Khomas)',
+    'swakopmund'    => 'Swakopmund (Erongo)',
+    'walvis-bay'    => 'Walvis Bay (Erongo)',
+    'oshakati'      => 'Oshakati (Oshana)',
+    'rundu'         => 'Rundu (Kavango)',
+    'katima-mulilo' => 'Katima Mulilo (Zambezi)',
+];
 
 // Build dynamic WP_Query arguments
 $query_args = [
@@ -51,13 +62,42 @@ if (!empty($selected_cat)) {
     ];
 }
 
-// Location and price filters
+// Location, date, event type, and price filters
 $meta_query = [];
 if (!empty($selected_loc)) {
     $meta_query[] = [
         'key'     => '_ep_event_town',
         'value'   => $selected_loc,
         'compare' => 'LIKE',
+    ];
+}
+
+if (!empty($selected_date)) {
+    $meta_query[] = [
+        'key'     => '_ep_event_date',
+        'value'   => $selected_date,
+        'compare' => '=',
+    ];
+}
+
+if ($selected_type === 'non_ticketed') {
+    $meta_query[] = [
+        'key'     => '_ep_event_type',
+        'value'   => 'non_ticketed',
+        'compare' => '=',
+    ];
+} elseif ($selected_type === 'ticketed') {
+    $meta_query[] = [
+        'relation' => 'OR',
+        [
+            'key'     => '_ep_event_type',
+            'value'   => 'ticketed',
+            'compare' => '=',
+        ],
+        [
+            'key'     => '_ep_event_type',
+            'compare' => 'NOT EXISTS',
+        ],
     ];
 }
 
@@ -137,12 +177,23 @@ $events_query = new WP_Query($query_args);
                 <label style="display: block; font-size: 0.8rem; font-weight: 700; text-transform: uppercase; color: var(--ep-slate-600); margin-bottom: 0.4rem;">Town / Location</label>
                 <select name="location" style="width: 100%; padding: 0.7rem 0.9rem; border: 1px solid var(--ep-slate-200); border-radius: var(--ep-radius-md); font-size: 0.95rem; background: #fff;">
                     <option value="">All Namibia</option>
-                    <option value="windhoek" <?php selected($selected_loc, 'windhoek'); ?>>Windhoek (Khomas)</option>
-                    <option value="swakopmund" <?php selected($selected_loc, 'swakopmund'); ?>>Swakopmund (Erongo)</option>
-                    <option value="walvis-bay" <?php selected($selected_loc, 'walvis-bay'); ?>>Walvis Bay (Erongo)</option>
-                    <option value="oshakati" <?php selected($selected_loc, 'oshakati'); ?>>Oshakati (Oshana)</option>
-                    <option value="rundu" <?php selected($selected_loc, 'rundu'); ?>>Rundu (Kavango)</option>
-                    <option value="katima-mulilo" <?php selected($selected_loc, 'katima-mulilo'); ?>>Katima Mulilo (Zambezi)</option>
+                    <?php foreach ($explore_towns as $t_slug => $t_label) : ?>
+                        <option value="<?php echo esc_attr($t_slug); ?>" <?php selected($selected_loc, $t_slug); ?>><?php echo esc_html($t_label); ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+
+            <div>
+                <label style="display: block; font-size: 0.8rem; font-weight: 700; text-transform: uppercase; color: var(--ep-slate-600); margin-bottom: 0.4rem;">Event Date</label>
+                <input type="date" name="event_date" value="<?php echo esc_attr($selected_date); ?>" style="width: 100%; padding: 0.65rem 0.9rem; border: 1px solid var(--ep-slate-200); border-radius: var(--ep-radius-md); font-size: 0.92rem; background: #fff;">
+            </div>
+
+            <div>
+                <label style="display: block; font-size: 0.8rem; font-weight: 700; text-transform: uppercase; color: var(--ep-slate-600); margin-bottom: 0.4rem;">Entry Type</label>
+                <select name="event_type" style="width: 100%; padding: 0.7rem 0.9rem; border: 1px solid var(--ep-slate-200); border-radius: var(--ep-radius-md); font-size: 0.95rem; background: #fff;">
+                    <option value="">All Events</option>
+                    <option value="non_ticketed" <?php selected($selected_type, 'non_ticketed'); ?>>Free (No Ticket Required)</option>
+                    <option value="ticketed" <?php selected($selected_type, 'ticketed'); ?>>Ticketed Events</option>
                 </select>
             </div>
 
@@ -176,7 +227,7 @@ $events_query = new WP_Query($query_args);
                 in <span style="color: var(--ep-teal-dark); font-weight: 800;"><?php echo esc_html(ucfirst($selected_loc)); ?></span>
             <?php endif; ?>
         </span>
-        <?php if (!empty($selected_cat) || !empty($selected_loc) || !empty($search_query) || !empty($selected_price)) : ?>
+        <?php if (!empty($selected_cat) || !empty($selected_loc) || !empty($search_query) || !empty($selected_price) || !empty($selected_date) || !empty($selected_type)) : ?>
             <a href="<?php echo esc_url(home_url('/explore-events')); ?>" style="font-size: 0.85rem; color: var(--ep-teal-dark); font-weight: 700; text-decoration: underline;">Reset All Filters</a>
         <?php endif; ?>
     </div>

@@ -262,6 +262,7 @@ $db_categories = function_exists('eventpass_get_event_categories') ? eventpass_g
                     $p_town     = get_post_meta($p_id, '_ep_event_town', true) ?: 'windhoek';
                     $p_date     = get_post_meta($p_id, '_ep_event_date', true) ?: '2026-12-15';
                     $p_time     = get_post_meta($p_id, '_ep_event_time', true) ?: '18:00 CAT';
+                    $p_non_tkt  = function_exists('eventpass_is_non_ticketed_event') && eventpass_is_non_ticketed_event($p_id);
                     $p_price    = get_post_meta($p_id, '_ep_min_price', true) ?: 150;
                     $p_poster   = get_post_meta($p_id, '_ep_event_poster', true);
                     $p_image    = get_post_meta($p_id, '_ep_event_image', true) ?: ($p_poster ?: get_template_directory_uri() . '/assets/images/hero/concert-lights.jpg');
@@ -295,19 +296,26 @@ $db_categories = function_exists('eventpass_get_event_categories') ? eventpass_g
                         <span style="display: inline-flex; align-items: center; gap: 0.4rem;">
                             📍 <?php echo esc_html($p_venue); ?>, <?php echo esc_html(ucfirst($p_town)); ?>
                         </span>
-                        <span style="display: inline-flex; align-items: center; gap: 0.4rem; color: var(--ep-cyan, #38BDF8); font-weight: 700;">
-                            🎟️ From N$ <?php echo number_format($p_price, 2); ?>
+                        <span style="display: inline-flex; align-items: center; gap: 0.4rem; color: <?php echo $p_non_tkt ? '#34D399' : 'var(--ep-cyan, #38BDF8)'; ?>; font-weight: 700;">
+                            <?php echo $p_non_tkt ? '🎉 FREE ENTRY – NO TICKET REQUIRED' : ('🎟️ From N$ ' . number_format($p_price, 2)); ?>
                         </span>
                     </div>
 
                     <div style="display: flex; gap: 0.85rem; flex-wrap: wrap; align-items: center;">
-                        <a href="<?php echo esc_url(get_permalink($p_id)); ?>" class="ep-btn ep-btn-primary" style="padding: 0.75rem 1.6rem; font-size: 0.95rem; font-weight: 800; box-shadow: 0 8px 20px rgba(13,148,136,0.4);">
-                            <span>Book Tickets Now</span>
-                            <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
-                        </a>
-                        <a href="<?php echo esc_url(get_permalink($p_id)); ?>" class="ep-btn ep-btn-outline" style="color: #ffffff; border-color: rgba(255,255,255,0.3); padding: 0.75rem 1.2rem; font-size: 0.95rem;">
-                            <span>View Event Details</span>
-                        </a>
+                        <?php if ($p_non_tkt) : ?>
+                            <a href="<?php echo esc_url(get_permalink($p_id)); ?>" class="ep-btn ep-btn-primary" style="padding: 0.75rem 1.6rem; font-size: 0.95rem; font-weight: 800; background: #059669; border-color: #059669;">
+                                <span>View Event Details</span>
+                                <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+                            </a>
+                        <?php else : ?>
+                            <a href="<?php echo esc_url(get_permalink($p_id)); ?>" class="ep-btn ep-btn-primary" style="padding: 0.75rem 1.6rem; font-size: 0.95rem; font-weight: 800; box-shadow: 0 8px 20px rgba(13,148,136,0.4);">
+                                <span>Book Tickets Now</span>
+                                <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+                            </a>
+                            <a href="<?php echo esc_url(get_permalink($p_id)); ?>" class="ep-btn ep-btn-outline" style="color: #ffffff; border-color: rgba(255,255,255,0.3); padding: 0.75rem 1.2rem; font-size: 0.95rem;">
+                                <span>View Event Details</span>
+                            </a>
+                        <?php endif; ?>
                     </div>
                 </div>
             </div>

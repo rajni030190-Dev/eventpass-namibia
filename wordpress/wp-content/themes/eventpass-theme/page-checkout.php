@@ -15,6 +15,7 @@ $default_phone  = $is_logged_in ? get_user_meta($current_user->ID, 'phone_number
 
 $event_id = isset($_REQUEST['event_id']) ? intval($_REQUEST['event_id']) : 0;
 $event    = get_post($event_id);
+$is_non_ticketed_event = ($event && $event->post_type === 'ep_event' && function_exists('eventpass_is_non_ticketed_event') && eventpass_is_non_ticketed_event($event_id));
 
 $order_confirmed = false;
 $order_pending   = false;
@@ -125,7 +126,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_checkout_auth_regi
 
 // 1. Handle Payment Submission
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_checkout_action'])) {
-    if (!isset($_POST['ep_checkout_nonce']) || !wp_verify_nonce($_POST['ep_checkout_nonce'], 'ep_checkout_nonce')) {
+    if ($is_non_ticketed_event) {
+        $checkout_error = __('This is a free non-ticketed public event. No ticket purchase or booking is required.', 'eventpass-core');
+    } elseif (!isset($_POST['ep_checkout_nonce']) || !wp_verify_nonce($_POST['ep_checkout_nonce'], 'ep_checkout_nonce')) {
         $checkout_error = __('Security validation failed. Please refresh and try again.', 'eventpass-core');
     } else {
         $customer_name  = sanitize_text_field(trim($_POST['customer_name'] ?? ''));
@@ -307,7 +310,28 @@ if ($event && $event->post_type === 'ep_event') {
 
 <div class="container" style="padding: 3.5rem 1.5rem 5rem;">
 
-    <?php if ($order_pending && !empty($gateway_session)) : 
+    <?php if ($is_non_ticketed_event) : ?>
+        <div style="max-width: 640px; margin: 0 auto; background: #ffffff; border: 1px solid var(--ep-slate-200); border-radius: var(--ep-radius-lg); padding: 3rem 2rem; text-align: center; box-shadow: var(--ep-shadow-md);">
+            <div style="width: 72px; height: 72px; background: #ECFDF5; color: #059669; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 2.25rem; margin: 0 auto 1.25rem;">🎉</div>
+            <span style="display: inline-block; background: #ECFDF5; color: #047857; padding: 0.35rem 0.9rem; border-radius: 999px; font-size: 0.78rem; font-weight: 800; letter-spacing: 0.5px; margin-bottom: 0.75rem;">
+                FREE ENTRY – NO TICKET REQUIRED
+            </span>
+            <h2 style="font-size: 1.75rem; font-weight: 800; color: var(--ep-navy); margin: 0.25rem 0 0.75rem;">
+                No Booking Required for This Event
+            </h2>
+            <p style="color: var(--ep-slate-600); font-size: 0.98rem; line-height: 1.65; margin-bottom: 2rem;">
+                <strong><?php echo esc_html($event->post_title); ?></strong> is a free, non-ticketed public event. You do not need to purchase or book tickets—simply attend at the venue.
+            </p>
+            <div style="display: flex; gap: 0.75rem; justify-content: center; flex-wrap: wrap;">
+                <a href="<?php echo esc_url(get_permalink($event_id)); ?>" class="ep-btn ep-btn-primary">
+                    <span>&larr; View Event Details</span>
+                </a>
+                <a href="<?php echo esc_url(home_url('/explore-events')); ?>" class="ep-btn ep-btn-outline">
+                    <span>Browse More Events</span>
+                </a>
+            </div>
+        </div>
+    <?php elseif ($order_pending && !empty($gateway_session)) : 
         $p_order_id  = $gateway_session['order_id'];
         $p_amount    = $gateway_session['amount'];
         $p_currency  = $gateway_session['currency'];
