@@ -284,8 +284,8 @@ if ($event && $event->post_type === 'ep_event') {
         $subtotal_amount = $price;
     }
 
-    $vat_amount   = round($subtotal_amount * 0.15, 2);
-    $total_amount = round($subtotal_amount + $vat_amount, 2);
+    $vat_amount   = 0.0;
+    $total_amount = round($subtotal_amount, 2);
 }
 ?>
 
@@ -1282,10 +1282,6 @@ if ($event && $event->post_type === 'ep_event') {
                     <div style="display: flex; justify-content: space-between; margin-bottom: 0.35rem;">
                         <span>Booking & Processing Fee</span>
                         <span style="color: var(--ep-success); font-weight: 600;">Free / Included</span>
-                    </div>
-                    <div style="display: flex; justify-content: space-between;">
-                        <span>Namibian VAT (15%)</span>
-                        <span>N$ <?php echo number_format($vat_amount, 2); ?></span>
                     </div>
                 </div>
 
