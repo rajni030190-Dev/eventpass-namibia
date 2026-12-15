@@ -99,18 +99,23 @@ $scanner_events = get_posts($scanner_args);
             </select>
         </div>
 
-        <!-- Camera Viewfinder Box (Powered by html5-qrcode) -->
-        <div style="background: #000000; border: 2px solid var(--ep-teal); border-radius: var(--ep-radius-lg); overflow: hidden; position: relative; margin-bottom: 1.5rem; box-shadow: 0 10px 25px rgba(0,0,0,0.5);">
-            <div id="videoContainer" style="width: 100%; min-height: 280px; position: relative; background: #0F172A;">
+        <!-- Camera Viewfinder & BookMyShow-Style Result Box -->
+        <div id="scannerMainBox" style="background: #000000; border: 2px solid var(--ep-teal); border-radius: var(--ep-radius-lg); overflow: hidden; position: relative; margin-bottom: 1.5rem; box-shadow: 0 10px 25px rgba(0,0,0,0.5);">
+            <div id="videoContainer" style="width: 100%; min-height: 300px; position: relative; background: #0F172A;">
                 <div id="reader" style="display: none; width: 100%; border: none;"></div>
 
                 <!-- Camera Inactive Standby State -->
-                <div id="cameraStandby" style="display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; min-height: 280px; padding: 2.5rem 1rem;">
-                    <svg width="48" height="48" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24" style="color: var(--ep-teal); margin-bottom: 0.75rem;"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle></svg>
-                    <p style="font-size: 0.95rem; color: #94A3B8; margin: 0 0 1.25rem;">Optical Camera Viewfinder is in standby mode</p>
+                <div id="cameraStandby" style="display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; min-height: 300px; padding: 2.5rem 1.25rem;">
+                    <svg width="52" height="52" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24" style="color: var(--ep-teal); margin-bottom: 0.75rem;"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle></svg>
+                    <p style="font-size: 0.98rem; color: #94A3B8; margin: 0 0 1.25rem;">Optical Camera Viewfinder is in standby mode</p>
                     <button type="button" id="startCameraBtn" onclick="startScannerCamera()" class="ep-btn ep-btn-primary ep-btn-sm">
                         <span>📷 Start Optical Camera Scan</span>
                     </button>
+                </div>
+
+                <!-- Large Full-Panel Scan Result Screen (BookMyShow Style) -->
+                <div id="scanResultPanel" style="display: none; min-height: 320px; padding: 2rem 1.5rem; text-align: center; flex-direction: column; align-items: center; justify-content: center; animation: slideUp 0.25s ease;">
+                    <!-- Dynamically populated via JS from REST API -->
                 </div>
             </div>
 
@@ -118,7 +123,7 @@ $scanner_events = get_posts($scanner_args);
             <div style="background: rgba(11,27,61,0.95); padding: 0.75rem 1.25rem; display: flex; justify-content: space-between; align-items: center; font-size: 0.85rem;">
                 <span id="cameraStatusText" style="color: #94A3B8;">Standby Mode</span>
                 <div style="display: flex; gap: 8px;">
-                    <button type="button" onclick="stopScannerCamera()" id="stopCameraBtn" style="background: #DC2626; border: none; color: #fff; padding: 0.35rem 0.75rem; border-radius: 6px; cursor: pointer; display: none; font-weight: 600;">Stop Camera</button>
+                    <button type="button" onclick="stopScannerCamera(false)" id="stopCameraBtn" style="background: #DC2626; border: none; color: #fff; padding: 0.35rem 0.75rem; border-radius: 6px; cursor: pointer; display: none; font-weight: 600;">Stop Camera</button>
                 </div>
             </div>
         </div>
@@ -132,11 +137,6 @@ $scanner_events = get_posts($scanner_args);
                     <span>Verify Pass</span>
                 </button>
             </div>
-        </div>
-
-        <!-- Live Scan Feedback Card (Status Result) -->
-        <div id="scanResultCard" style="display: none; padding: 1.5rem; border-radius: var(--ep-radius-lg); margin-bottom: 1.5rem; animation: slideUp 0.3s ease;">
-            <!-- Dynamically populated via JS from REST API -->
         </div>
 
         <!-- Gate Statistics Tally -->
@@ -362,15 +362,18 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 function startScannerCamera() {
-    const standby   = document.getElementById('cameraStandby');
-    const readerEl  = document.getElementById('reader');
-    const statusTxt = document.getElementById('cameraStatusText');
+    const standby     = document.getElementById('cameraStandby');
+    const readerEl    = document.getElementById('reader');
+    const resultPanel = document.getElementById('scanResultPanel');
+    const statusTxt   = document.getElementById('cameraStatusText');
 
     if (typeof Html5Qrcode === 'undefined') {
         alert('Scanner engine library not loaded. Please refresh the page.');
         return;
     }
 
+    isCooldown = false;
+    if (resultPanel) resultPanel.style.display = 'none';
     readerEl.style.display = 'block';
     standby.style.display  = 'none';
 
@@ -396,9 +399,6 @@ function startScannerCamera() {
             if (isCooldown) return;
             isCooldown = true;
 
-            // Optical QR code successfully decoded from video stream
-            statusTxt.textContent = 'Pass Scanned! Verifying token: ' + decodedText;
-
             // Normalize token if pass contains full URL
             let token = decodedText.trim();
             if (token.includes('token=')) {
@@ -409,15 +409,11 @@ function startScannerCamera() {
                 if (match) token = match[1];
             }
 
-            verifyTicketCode(token);
-
-            // 2.5 second cooldown between scans to prevent double check-ins
-            setTimeout(() => {
-                isCooldown = false;
-                if (isScannerActive) {
-                    statusTxt.textContent = 'Camera Active - Optical Viewfinder Scanning...';
-                }
-            }, 2500);
+            // BookMyShow-style UX: immediately stop/close camera on scan and validate
+            statusTxt.textContent = 'Ticket Scanned • Validating...';
+            stopScannerCamera(true).finally(() => {
+                verifyTicketCode(token);
+            });
         },
         (errorMessage) => {
             // Frame parsing callback (no QR in current frame)
@@ -425,8 +421,9 @@ function startScannerCamera() {
     ).then(() => {
         isScannerActive = true;
         standby.style.display = 'none';
+        if (resultPanel) resultPanel.style.display = 'none';
         readerEl.style.display = 'block';
-        statusTxt.textContent = 'Camera Active - Optical Viewfinder Scanning...';
+        statusTxt.textContent = 'Camera Active - Point at Ticket QR Code';
         const startBtn = document.getElementById('startCameraBtn');
         if (startBtn) startBtn.style.display = 'none';
         document.getElementById('stopCameraBtn').style.display = 'inline-block';
@@ -448,31 +445,135 @@ function startScannerCamera() {
     });
 }
 
-function stopScannerCamera() {
-    if (html5QrCodeScanner && isScannerActive) {
-        html5QrCodeScanner.stop().then(() => {
-            isScannerActive = false;
-            document.getElementById('reader').style.display = 'none';
-            document.getElementById('cameraStandby').style.display = 'flex';
-            document.getElementById('cameraStatusText').textContent = 'Standby Mode';
-            document.getElementById('stopCameraBtn').style.display = 'none';
+function stopScannerCamera(keepResultVisible = false) {
+    const readerEl    = document.getElementById('reader');
+    const standby     = document.getElementById('cameraStandby');
+    const statusTxt   = document.getElementById('cameraStatusText');
+    const stopBtn     = document.getElementById('stopCameraBtn');
+    const resultPanel = document.getElementById('scanResultPanel');
+
+    const finalizeStop = () => {
+        isScannerActive = false;
+        if (readerEl) readerEl.style.display = 'none';
+        if (stopBtn) stopBtn.style.display = 'none';
+        if (!keepResultVisible) {
+            if (resultPanel) resultPanel.style.display = 'none';
+            if (standby) standby.style.display = 'flex';
+            if (statusTxt) statusTxt.textContent = 'Standby Mode';
             const startBtn = document.getElementById('startCameraBtn');
             if (startBtn) startBtn.style.display = 'inline-block';
-        }).catch(() => {});
+        }
+    };
+
+    if (html5QrCodeScanner && isScannerActive) {
+        return html5QrCodeScanner.stop().then(finalizeStop).catch(() => {
+            finalizeStop();
+        });
     }
+    finalizeStop();
+    return Promise.resolve();
+}
+
+function scanNextTicket() {
+    isCooldown = false;
+    const manualInput = document.getElementById('manualTicketInput');
+    if (manualInput) manualInput.value = '';
+    const resultPanel = document.getElementById('scanResultPanel');
+    if (resultPanel) resultPanel.style.display = 'none';
+    startScannerCamera();
+}
+
+function resetToStandby() {
+    isCooldown = false;
+    stopScannerCamera(false);
+}
+
+function renderScanResultScreen(opts) {
+    const panel      = document.getElementById('scanResultPanel');
+    const standby    = document.getElementById('cameraStandby');
+    const readerEl   = document.getElementById('reader');
+    const statusTxt  = document.getElementById('cameraStatusText');
+    const mainBox    = document.getElementById('scannerMainBox');
+
+    if (standby) standby.style.display = 'none';
+    if (readerEl) readerEl.style.display = 'none';
+    if (statusTxt) statusTxt.textContent = opts.footerStatus || 'Scan Completed';
+
+    panel.style.display    = 'flex';
+    panel.style.background = opts.bg;
+    panel.style.color      = opts.color;
+
+    if (mainBox) {
+        mainBox.style.borderColor = opts.border;
+        mainBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+
+    panel.innerHTML = `
+        <div style="width: 100%; max-width: 460px; margin: 0 auto;">
+            <div style="width: 76px; height: 76px; border-radius: 50%; background: ${opts.iconBg}; color: ${opts.iconColor}; display: flex; align-items: center; justify-content: center; font-size: 2.5rem; margin: 0 auto 1rem; box-shadow: 0 8px 20px rgba(0,0,0,0.08);">
+                ${opts.icon}
+            </div>
+            <span style="display: inline-block; font-size: 0.75rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.8px; padding: 0.25rem 0.75rem; border-radius: 999px; background: ${opts.badgeBg}; color: ${opts.badgeColor}; margin-bottom: 0.5rem;">
+                ${escapeHtml(opts.badgeText)}
+            </span>
+            <h2 style="margin: 0.25rem 0 0.75rem; font-size: clamp(1.45rem, 3.5vw, 1.85rem); font-weight: 900; line-height: 1.2;">
+                ${escapeHtml(opts.title)}
+            </h2>
+            <div style="background: rgba(255,255,255,0.75); border: 1px solid rgba(0,0,0,0.08); border-radius: 12px; padding: 1rem 1.15rem; margin-bottom: 1.5rem; text-align: left; font-size: 0.95rem; line-height: 1.6;">
+                ${opts.detailsHtml}
+            </div>
+            <div style="display: flex; flex-direction: column; gap: 0.65rem; align-items: center;">
+                <button type="button" onclick="scanNextTicket()" class="ep-btn ep-btn-primary ep-btn-lg" style="width: 100%; justify-content: center; font-size: 1.05rem; font-weight: 800; padding: 0.9rem 1.5rem; box-shadow: 0 8px 20px rgba(11,27,61,0.18);">
+                    <span>📷 Scan Next Ticket</span>
+                </button>
+                <button type="button" onclick="resetToStandby()" style="background: none; border: none; color: inherit; opacity: 0.75; font-size: 0.82rem; font-weight: 700; cursor: pointer; text-decoration: underline; padding: 0.25rem;">
+                    Return to Standby
+                </button>
+            </div>
+        </div>
+    `;
 }
 
 function verifyTicketCode(code) {
     code = (code || '').trim().toUpperCase();
-    const resultCard = document.getElementById('scanResultCard');
-    resultCard.style.display = 'block';
 
     if (!code) {
-        resultCard.style.background = '#FEF2F2';
-        resultCard.style.border = '2px solid #EF4444';
-        resultCard.style.color = '#991B1B';
-        resultCard.innerHTML = `<strong>Error:</strong> Please enter or scan a ticket code.`;
+        renderScanResultScreen({
+            bg: '#FEF2F2',
+            border: '#EF4444',
+            color: '#991B1B',
+            iconBg: '#FEE2E2',
+            iconColor: '#DC2626',
+            icon: '❌',
+            badgeBg: '#FEE2E2',
+            badgeColor: '#991B1B',
+            badgeText: 'Missing Code',
+            title: 'NO TICKET CODE',
+            footerStatus: 'Invalid Input',
+            detailsHtml: `<p style="margin:0;">Please scan a QR pass or enter a valid ticket token.</p>`
+        });
         return;
+    }
+
+    // Show immediate verifying state inside the full panel
+    const panel     = document.getElementById('scanResultPanel');
+    const standby   = document.getElementById('cameraStandby');
+    const readerEl  = document.getElementById('reader');
+    const statusTxt = document.getElementById('cameraStatusText');
+    if (standby) standby.style.display = 'none';
+    if (readerEl) readerEl.style.display = 'none';
+    if (statusTxt) statusTxt.textContent = 'Validating Ticket...';
+    if (panel) {
+        panel.style.display    = 'flex';
+        panel.style.background = '#0F172A';
+        panel.style.color      = '#FFFFFF';
+        panel.innerHTML = `
+            <div style="text-align: center;">
+                <div style="font-size: 2.25rem; margin-bottom: 0.75rem;">⏳</div>
+                <h3 style="margin: 0 0 0.35rem; font-size: 1.3rem; font-weight: 800;">Validating Ticket...</h3>
+                <p style="margin: 0; color: #94A3B8; font-size: 0.9rem;">Checking live database for <code>${escapeHtml(code)}</code></p>
+            </div>
+        `;
     }
 
     const eventId = document.getElementById('scannerEventSelect').value;
@@ -504,75 +605,95 @@ function verifyTicketCode(code) {
     })
     .then(data => {
         if (data.result === 'valid') {
-            resultCard.style.background = '#ECFDF5';
-            resultCard.style.border = '2px solid #10B981';
-            resultCard.style.color = '#065F46';
-            resultCard.innerHTML = `
-                <div style="display: flex; gap: 1rem; align-items: center;">
-                    <span style="font-size: 2.25rem;">✅</span>
-                    <div>
-                        <h3 style="margin: 0; font-size: 1.25rem; font-weight: 800;">ENTRY APPROVED</h3>
-                        <p style="margin: 0.25rem 0 0; font-size: 0.95rem;">
-                            Attendee: <strong>${data.holder}</strong><br>
-                            Tier: <strong style="text-decoration: underline;">${data.tier}</strong><br>
-                            Pass Token: <code>${code}</code> • Validated Just Now
-                        </p>
-                    </div>
-                </div>
-            `;
+            renderScanResultScreen({
+                bg: '#ECFDF5',
+                border: '#10B981',
+                color: '#064E3B',
+                iconBg: '#D1FAE5',
+                iconColor: '#059669',
+                icon: '✅',
+                badgeBg: '#D1FAE5',
+                badgeColor: '#047857',
+                badgeText: 'Ticket Scanned • Verified',
+                title: 'ENTRY APPROVED',
+                footerStatus: 'Entry Approved • Camera Closed',
+                detailsHtml: `
+                    <div style="display:flex; justify-content:space-between; margin-bottom:0.4rem;"><span>Attendee:</span><strong>${escapeHtml(data.holder)}</strong></div>
+                    <div style="display:flex; justify-content:space-between; margin-bottom:0.4rem;"><span>Ticket Tier:</span><strong>${escapeHtml(data.tier)}</strong></div>
+                    <div style="display:flex; justify-content:space-between; margin-bottom:0.4rem;"><span>Pass Token:</span><code>${escapeHtml(code)}</code></div>
+                    <div style="display:flex; justify-content:space-between;"><span>Checked In:</span><strong>${escapeHtml(data.approved_at || 'Just Now')}</strong></div>
+                `
+            });
             refreshGateStats();
             loadAttendeeRoster();
         } else if (data.result === 'already_used') {
-            resultCard.style.background = '#FFFBEB';
-            resultCard.style.border = '2px solid #F59E0B';
-            resultCard.style.color = '#92400E';
-            resultCard.innerHTML = `
-                <div style="display: flex; gap: 1rem; align-items: center;">
-                    <span style="font-size: 2.25rem;">⚠️</span>
-                    <div>
-                        <h3 style="margin: 0; font-size: 1.25rem; font-weight: 800;">ALREADY USED (DUPLICATE)</h3>
-                        <p style="margin: 0.25rem 0 0; font-size: 0.9rem;">
-                            Attendee: <strong>${data.holder}</strong> (${data.tier})<br>
-                            First checked in at: <strong>${data.scanned_at || 'Earlier'}</strong>.<br>
-                            <span style="color: #DC2626; font-weight: 700;">DENY ENTRY - DUPLICATE SCAN.</span>
-                        </p>
-                    </div>
-                </div>
-            `;
+            renderScanResultScreen({
+                bg: '#FFFBEB',
+                border: '#F59E0B',
+                color: '#78350F',
+                iconBg: '#FEF3C7',
+                iconColor: '#D97706',
+                icon: '⚠️',
+                badgeBg: '#FEE2E2',
+                badgeColor: '#B91C1C',
+                badgeText: 'Duplicate Scan • Deny Entry',
+                title: 'ALREADY USED',
+                footerStatus: 'Duplicate Rejected • Camera Closed',
+                detailsHtml: `
+                    <div style="display:flex; justify-content:space-between; margin-bottom:0.4rem;"><span>Attendee:</span><strong>${escapeHtml(data.holder)}</strong></div>
+                    <div style="display:flex; justify-content:space-between; margin-bottom:0.4rem;"><span>Ticket Tier:</span><strong>${escapeHtml(data.tier)}</strong></div>
+                    <div style="display:flex; justify-content:space-between; margin-bottom:0.4rem;"><span>Pass Token:</span><code>${escapeHtml(code)}</code></div>
+                    <div style="display:flex; justify-content:space-between; color:#B91C1C;"><span>First Scanned:</span><strong>${escapeHtml(data.scanned_at || 'Earlier')}</strong></div>
+                `
+            });
         } else if (data.result === 'wrong_event') {
-            resultCard.style.background = '#FFFBEB';
-            resultCard.style.border = '2px solid #F59E0B';
-            resultCard.style.color = '#92400E';
-            resultCard.innerHTML = `
-                <div style="display: flex; gap: 1rem; align-items: center;">
-                    <span style="font-size: 2.25rem;">⛔</span>
-                    <div>
-                        <h3 style="margin: 0; font-size: 1.25rem; font-weight: 800;">WRONG EVENT</h3>
-                        <p style="margin: 0.25rem 0 0; font-size: 0.9rem;">${data.message}</p>
-                    </div>
-                </div>
-            `;
+            renderScanResultScreen({
+                bg: '#FFFBEB',
+                border: '#F59E0B',
+                color: '#78350F',
+                iconBg: '#FEF3C7',
+                iconColor: '#D97706',
+                icon: '⛔',
+                badgeBg: '#FEF3C7',
+                badgeColor: '#92400E',
+                badgeText: 'Wrong Event Gate',
+                title: 'WRONG EVENT',
+                footerStatus: 'Wrong Event • Camera Closed',
+                detailsHtml: `<p style="margin:0;">${escapeHtml(data.message || 'This pass belongs to another event.')}</p>`
+            });
         } else {
-            // Invalid or cancelled
-            resultCard.style.background = '#FEF2F2';
-            resultCard.style.border = '2px solid #EF4444';
-            resultCard.style.color = '#991B1B';
-            resultCard.innerHTML = `
-                <div style="display: flex; gap: 1rem; align-items: center;">
-                    <span style="font-size: 2.25rem;">❌</span>
-                    <div>
-                        <h3 style="margin: 0; font-size: 1.25rem; font-weight: 800;">${data.title || 'INVALID PASS'}</h3>
-                        <p style="margin: 0.25rem 0 0; font-size: 0.9rem;">${data.message || 'Ticket code could not be verified in database.'}</p>
-                    </div>
-                </div>
-            `;
+            // Invalid or cancelled/refunded
+            renderScanResultScreen({
+                bg: '#FEF2F2',
+                border: '#EF4444',
+                color: '#7F1D1D',
+                iconBg: '#FEE2E2',
+                iconColor: '#DC2626',
+                icon: '❌',
+                badgeBg: '#FEE2E2',
+                badgeColor: '#991B1B',
+                badgeText: 'Access Denied',
+                title: data.title || 'INVALID PASS',
+                footerStatus: 'Invalid Pass • Camera Closed',
+                detailsHtml: `<p style="margin:0;">${escapeHtml(data.message || 'Ticket code could not be verified in database.')}</p>`
+            });
         }
     })
     .catch(err => {
-        resultCard.style.background = '#FEF2F2';
-        resultCard.style.border = '2px solid #EF4444';
-        resultCard.style.color = '#991B1B';
-        resultCard.innerHTML = `<strong>Error:</strong> ${escapeHtml(err && err.message ? err.message : 'Network or server communication error.')}`;
+        renderScanResultScreen({
+            bg: '#FEF2F2',
+            border: '#EF4444',
+            color: '#7F1D1D',
+            iconBg: '#FEE2E2',
+            iconColor: '#DC2626',
+            icon: '📡',
+            badgeBg: '#FEE2E2',
+            badgeColor: '#991B1B',
+            badgeText: 'Connection / Auth Error',
+            title: 'VERIFICATION FAILED',
+            footerStatus: 'Error • Camera Closed',
+            detailsHtml: `<p style="margin:0;">${escapeHtml(err && err.message ? err.message : 'Network or server communication error.')}</p>`
+        });
     });
 }
 </script>
