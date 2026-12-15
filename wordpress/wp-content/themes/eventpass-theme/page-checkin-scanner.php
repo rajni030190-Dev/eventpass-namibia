@@ -12,16 +12,21 @@ if (!is_user_logged_in()) {
 
 $current_user = wp_get_current_user();
 $is_admin     = current_user_can('manage_options');
-$is_organiser = in_array('event_organiser', (array)$current_user->roles) || in_array('ep_organiser', (array)$current_user->roles) || current_user_can('edit_ep_events');
+$is_organiser = in_array('event_organiser', (array)$current_user->roles, true) || in_array('ep_organiser', (array)$current_user->roles, true) || current_user_can('edit_ep_events');
 $org_status   = get_user_meta($current_user->ID, '_ep_organiser_status', true);
+$active_org   = $is_organiser && !in_array($org_status, ['pending', 'rejected', 'suspended'], true);
 
-if (!$is_admin && (!$is_organiser || in_array($org_status, ['pending', 'rejected', 'suspended'], true))) {
+$is_gate_staff = in_array('event_gate_staff', (array)$current_user->roles, true) || current_user_can('scan_event_tickets');
+$staff_status  = get_user_meta($current_user->ID, '_ep_staff_status', true);
+$active_staff  = $is_gate_staff && !in_array($staff_status, ['suspended', 'revoked', 'inactive'], true);
+
+if (!$is_admin && !$active_org && !$active_staff) {
     wp_die(
         '<div style="max-width:560px; margin:80px auto; font-family:-apple-system, BlinkMacSystemFont, \'Segoe UI\', Roboto, sans-serif; text-align:center; padding:40px 30px; background:#fff; border-radius:16px; box-shadow:0 10px 30px rgba(0,0,0,0.08); border:1px solid #E2E8F0;">
             <div style="font-size:2.2rem; margin-bottom:0.75rem;">🔒</div>
             <h1 style="color:#0B1B3D; font-size:1.6rem; font-weight:800; margin-bottom:0.5rem;">Authorised Gate Staff Only</h1>
             <p style="color:#64748B; font-size:0.95rem; line-height:1.6; margin-bottom:1.75rem;">
-                The Gate Check-In &amp; QR Scanner portal is strictly restricted to approved event organisers and platform administrators.
+                The Gate Check-In &amp; QR Scanner portal is strictly restricted to approved event organisers, assigned gate staff, and platform administrators.
             </p>
             <a href="' . esc_url(home_url('/customer-dashboard')) . '" style="background:#0B1B3D; color:#fff; padding:10px 22px; border-radius:8px; text-decoration:none; font-weight:700;">Return to My Portal</a>
         </div>',
@@ -32,7 +37,7 @@ if (!$is_admin && (!$is_organiser || in_array($org_status, ['pending', 'rejected
 
 get_header();
 
-// Query published ticketed events from database for gate assignment (filtered by organiser ownership unless Admin)
+// Query published ticketed events from database for gate assignment (filtered by ownership or staff assignment unless Admin)
 $scanner_args = [
     'post_type'      => 'ep_event',
     'post_status'    => 'publish',
@@ -53,7 +58,12 @@ $scanner_args = [
     ],
 ];
 if (!$is_admin) {
-    $scanner_args['author'] = $current_user->ID;
+    if ($active_org) {
+        $scanner_args['author'] = $current_user->ID;
+    } elseif ($active_staff) {
+        $assigned_ids = function_exists('eventpass_get_staff_assigned_event_ids') ? eventpass_get_staff_assigned_event_ids($current_user->ID) : [];
+        $scanner_args['post__in'] = !empty($assigned_ids) ? $assigned_ids : [0];
+    }
 }
 $scanner_events = get_posts($scanner_args);
 ?>
@@ -91,11 +101,11 @@ $scanner_events = get_posts($scanner_args);
 
         <!-- Camera Viewfinder Box (Powered by html5-qrcode) -->
         <div style="background: #000000; border: 2px solid var(--ep-teal); border-radius: var(--ep-radius-lg); overflow: hidden; position: relative; margin-bottom: 1.5rem; box-shadow: 0 10px 25px rgba(0,0,0,0.5);">
-            <div id="videoContainer" style="min-height: 280px; position: relative; display: flex; align-items: center; justify-content: center; background: #0F172A;">
-                <div id="reader" style="width: 100%; border: none;"></div>
+            <div id="videoContainer" style="width: 100%; min-height: 280px; position: relative; background: #0F172A;">
+                <div id="reader" style="display: none; width: 100%; border: none;"></div>
 
                 <!-- Camera Inactive Standby State -->
-                <div id="cameraStandby" style="text-align: center; padding: 2.5rem 1rem;">
+                <div id="cameraStandby" style="display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; min-height: 280px; padding: 2.5rem 1rem;">
                     <svg width="48" height="48" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24" style="color: var(--ep-teal); margin-bottom: 0.75rem;"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle></svg>
                     <p style="font-size: 0.95rem; color: #94A3B8; margin: 0 0 1.25rem;">Optical Camera Viewfinder is in standby mode</p>
                     <button type="button" id="startCameraBtn" onclick="startScannerCamera()" class="ep-btn ep-btn-primary ep-btn-sm">
@@ -109,7 +119,6 @@ $scanner_events = get_posts($scanner_args);
                 <span id="cameraStatusText" style="color: #94A3B8;">Standby Mode</span>
                 <div style="display: flex; gap: 8px;">
                     <button type="button" onclick="stopScannerCamera()" id="stopCameraBtn" style="background: #DC2626; border: none; color: #fff; padding: 0.35rem 0.75rem; border-radius: 6px; cursor: pointer; display: none; font-weight: 600;">Stop Camera</button>
-                    <button type="button" onclick="toggleCameraFlash()" id="flashBtn" style="background: none; border: 1px solid rgba(255,255,255,0.2); color: #fff; padding: 0.35rem 0.75rem; border-radius: 6px; cursor: pointer; display: none;">Torch</button>
                 </div>
             </div>
         </div>
@@ -182,6 +191,32 @@ $scanner_events = get_posts($scanner_args);
 </div>
 
 <style>
+#reader {
+    width: 100% !important;
+    position: relative;
+    overflow: hidden;
+    background: #000000;
+}
+#reader video {
+    width: 100% !important;
+    height: auto !important;
+    min-height: 280px;
+    max-height: 70vh;
+    object-fit: cover !important;
+    display: block !important;
+}
+#reader #qr-shaded-region {
+    inset: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
+    box-sizing: border-box !important;
+}
+@media (max-width: 640px) {
+    #reader video {
+        min-height: 260px;
+        max-height: 62vh;
+    }
+}
 @keyframes scanLine {
     0% { transform: translateY(-100px); }
     50% { transform: translateY(100px); }
@@ -259,14 +294,20 @@ function renderRoster(list) {
     }
 
     tbody.innerHTML = list.map(item => {
-        const isCheckedIn = (item.status === 'already_used' || item.status === 'used' || item.status === 'scanned' || item.scanned_at);
-        const statusBadge = isCheckedIn 
-            ? `<span style="background: rgba(16, 185, 129, 0.2); color: #10B981; padding: 2px 8px; border-radius: 4px; font-weight: 700; font-size: 0.75rem;">Checked In</span>`
-            : `<span style="background: rgba(56, 189, 248, 0.2); color: var(--ep-cyan); padding: 2px 8px; border-radius: 4px; font-weight: 700; font-size: 0.75rem;">Valid</span>`;
+        const isVoided    = (item.status === 'cancelled' || item.status === 'refunded');
+        const isCheckedIn = !isVoided && (item.status === 'already_used' || item.status === 'used' || item.status === 'scanned' || Boolean(item.scanned_at));
 
-        const actionBtn = isCheckedIn
-            ? `<span style="font-size: 0.75rem; color: #94A3B8;">✓ ${item.scanned_at ? item.scanned_at.substring(11, 16) : 'Scanned'}</span>`
-            : `<button type="button" onclick="manualCheckIn('${escapeHtml(item.token)}')" class="ep-btn ep-btn-sm" style="padding: 0.25rem 0.65rem; font-size: 0.75rem; background: var(--ep-teal); color: var(--ep-navy-deep); font-weight: 700; border-radius: 4px; border: none; cursor: pointer;">Check In</button>`;
+        let statusBadge = `<span style="background: rgba(56, 189, 248, 0.2); color: var(--ep-cyan); padding: 2px 8px; border-radius: 4px; font-weight: 700; font-size: 0.75rem;">Valid</span>`;
+        let actionBtn   = `<button type="button" onclick="manualCheckIn('${escapeHtml(item.token)}')" class="ep-btn ep-btn-sm" style="padding: 0.25rem 0.65rem; font-size: 0.75rem; background: var(--ep-teal); color: var(--ep-navy-deep); font-weight: 700; border-radius: 4px; border: none; cursor: pointer;">Check In</button>`;
+
+        if (isVoided) {
+            const voidLabel = item.status === 'refunded' ? 'Refunded' : 'Cancelled';
+            statusBadge = `<span style="background: rgba(239, 68, 68, 0.2); color: #FCA5A5; padding: 2px 8px; border-radius: 4px; font-weight: 700; font-size: 0.75rem;">${voidLabel}</span>`;
+            actionBtn   = `<span style="font-size: 0.75rem; color: #94A3B8;">✕ Voided</span>`;
+        } else if (isCheckedIn) {
+            statusBadge = `<span style="background: rgba(16, 185, 129, 0.2); color: #10B981; padding: 2px 8px; border-radius: 4px; font-weight: 700; font-size: 0.75rem;">Checked In</span>`;
+            actionBtn   = `<span style="font-size: 0.75rem; color: #94A3B8;">✓ ${item.scanned_at ? escapeHtml(item.scanned_at.substring(11, 16)) : 'Scanned'}</span>`;
+        }
 
         return `
             <tr style="border-bottom: 1px solid rgba(255,255,255,0.05);">
@@ -322,6 +363,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
 function startScannerCamera() {
     const standby   = document.getElementById('cameraStandby');
+    const readerEl  = document.getElementById('reader');
     const statusTxt = document.getElementById('cameraStatusText');
 
     if (typeof Html5Qrcode === 'undefined') {
@@ -329,14 +371,20 @@ function startScannerCamera() {
         return;
     }
 
+    readerEl.style.display = 'block';
+    standby.style.display  = 'none';
+
     if (!html5QrCodeScanner) {
         html5QrCodeScanner = new Html5Qrcode("reader");
     }
 
     const config = {
         fps: 10,
-        qrbox: { width: 220, height: 220 },
-        aspectRatio: 1.0
+        qrbox: function (viewfinderWidth, viewfinderHeight) {
+            const minEdge = Math.min(viewfinderWidth, viewfinderHeight);
+            const boxSize = Math.max(160, Math.min(300, Math.floor(minEdge * 0.68)));
+            return { width: boxSize, height: boxSize };
+        }
     };
 
     statusTxt.textContent = 'Requesting camera permissions...';
@@ -377,20 +425,23 @@ function startScannerCamera() {
     ).then(() => {
         isScannerActive = true;
         standby.style.display = 'none';
+        readerEl.style.display = 'block';
         statusTxt.textContent = 'Camera Active - Optical Viewfinder Scanning...';
-        document.getElementById('startCameraBtn').style.display = 'none';
+        const startBtn = document.getElementById('startCameraBtn');
+        if (startBtn) startBtn.style.display = 'none';
         document.getElementById('stopCameraBtn').style.display = 'inline-block';
     }).catch(err => {
         statusTxt.textContent = 'Camera access blocked';
-        standby.style.display = 'block';
+        readerEl.style.display = 'none';
+        standby.style.display = 'flex';
         standby.innerHTML = `
             <div style="color: #EF4444; font-size: 0.95rem; margin-bottom: 0.75rem;">
                 <strong>Camera Permission Denied or Unavailable</strong>
             </div>
             <p style="font-size: 0.85rem; color: #94A3B8; margin-bottom: 1rem;">
-                ${err ? err : 'Please grant camera access in your browser settings to scan QR passes.'}
+                ${escapeHtml(err ? String(err) : 'Please grant camera access in your browser settings to scan QR passes.')}
             </p>
-            <button type="button" onclick="startScannerCamera()" class="ep-btn ep-btn-primary ep-btn-sm">
+            <button type="button" id="startCameraBtn" onclick="startScannerCamera()" class="ep-btn ep-btn-primary ep-btn-sm">
                 <span>Retry Camera Permission</span>
             </button>
         `;
@@ -401,10 +452,12 @@ function stopScannerCamera() {
     if (html5QrCodeScanner && isScannerActive) {
         html5QrCodeScanner.stop().then(() => {
             isScannerActive = false;
-            document.getElementById('cameraStandby').style.display = 'block';
+            document.getElementById('reader').style.display = 'none';
+            document.getElementById('cameraStandby').style.display = 'flex';
             document.getElementById('cameraStatusText').textContent = 'Standby Mode';
             document.getElementById('stopCameraBtn').style.display = 'none';
-            document.getElementById('startCameraBtn').style.display = 'inline-block';
+            const startBtn = document.getElementById('startCameraBtn');
+            if (startBtn) startBtn.style.display = 'inline-block';
         }).catch(() => {});
     }
 }
@@ -427,9 +480,28 @@ function verifyTicketCode(code) {
     fetch(REST_SCAN_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-WP-Nonce': EP_SCANNER_NONCE },
-        body: JSON.stringify({ code: code, event_id: parseInt(eventId) })
+        body: JSON.stringify({ code: code, event_id: parseInt(eventId, 10) || 0 })
     })
-    .then(res => res.json())
+    .then(async res => {
+        let data = null;
+        try {
+            data = await res.json();
+        } catch (e) {
+            data = null;
+        }
+        if (!res.ok) {
+            const errMsg = (data && data.message)
+                ? data.message
+                : (res.status === 401 || res.status === 403
+                    ? 'Session expired or unauthorized. Please sign in again to continue scanning.'
+                    : `Server error (HTTP ${res.status}). Please retry.`);
+            throw new Error(errMsg);
+        }
+        if (!data || !data.result) {
+            throw new Error('Unexpected response from ticket verification server.');
+        }
+        return data;
+    })
     .then(data => {
         if (data.result === 'valid') {
             resultCard.style.background = '#ECFDF5';
@@ -500,7 +572,7 @@ function verifyTicketCode(code) {
         resultCard.style.background = '#FEF2F2';
         resultCard.style.border = '2px solid #EF4444';
         resultCard.style.color = '#991B1B';
-        resultCard.innerHTML = `<strong>Error:</strong> Network or server communication error.`;
+        resultCard.innerHTML = `<strong>Error:</strong> ${escapeHtml(err && err.message ? err.message : 'Network or server communication error.')}`;
     });
 }
 </script>

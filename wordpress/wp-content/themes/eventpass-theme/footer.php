@@ -48,7 +48,9 @@
                         <li><a href="<?php echo esc_url(home_url('/list-your-event')); ?>">List Your Event</a></li>
                         <li><a href="<?php echo esc_url(home_url('/organiser-registration')); ?>">Organiser Registration</a></li>
                         <li><a href="<?php echo esc_url(home_url('/organiser-dashboard')); ?>">Organiser Dashboard</a></li>
-                        <li><a href="<?php echo esc_url(home_url('/gate-scanner')); ?>">Ticket Scanner App</a></li>
+                        <?php if (function_exists('eventpass_user_can_access_scanner') && eventpass_user_can_access_scanner()) : ?>
+                            <li><a href="<?php echo esc_url(home_url('/gate-scanner')); ?>">Ticket Scanner App</a></li>
+                        <?php endif; ?>
                         <li><a href="<?php echo esc_url(home_url('/organiser-terms')); ?>">Organiser Agreement</a></li>
                     </ul>
                 </div>

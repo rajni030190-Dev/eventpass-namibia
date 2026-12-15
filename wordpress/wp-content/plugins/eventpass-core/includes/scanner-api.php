@@ -10,35 +10,117 @@ if (!defined('ABSPATH')) {
 }
 
 /**
- * RBAC permission callback for Gate Scanner & Attendee Roster endpoints (SOW Section 9).
+ * Helper: Check whether a user holds an active scanner-capable role
+ * (Administrator, Approved Organiser, or Assigned Gate Staff).
  */
-function eventpass_scanner_permission_check(WP_REST_Request $request) {
-    if (!is_user_logged_in()) {
-        return new WP_Error('rest_forbidden', __('Authentication required for Gate Scanner access.', 'eventpass-core'), ['status' => 401]);
+function eventpass_user_can_access_scanner($user = null) {
+    if (!$user) {
+        if (!is_user_logged_in()) {
+            return false;
+        }
+        $user = wp_get_current_user();
     }
-    if (current_user_can('manage_options')) {
+    if (!$user || !$user->exists()) {
+        return false;
+    }
+    if (user_can($user, 'manage_options')) {
         return true;
     }
-    $user = wp_get_current_user();
-    $is_organiser = in_array('event_organiser', (array)$user->roles, true)
-        || in_array('ep_organiser', (array)$user->roles, true)
-        || current_user_can('edit_ep_events');
+
+    $roles = (array) $user->roles;
+    $is_organiser = in_array('event_organiser', $roles, true)
+        || in_array('ep_organiser', $roles, true)
+        || user_can($user, 'edit_ep_events');
     $org_status = get_user_meta($user->ID, '_ep_organiser_status', true);
 
-    if (!$is_organiser || in_array($org_status, ['pending', 'rejected', 'suspended'], true)) {
-        return new WP_Error('rest_forbidden', __('Approved Organiser or Admin permissions required.', 'eventpass-core'), ['status' => 403]);
+    if ($is_organiser && !in_array($org_status, ['pending', 'rejected', 'suspended'], true)) {
+        return true;
     }
 
-    $event_id = intval($request->get_param('event_id'));
+    $is_gate_staff = in_array('event_gate_staff', $roles, true) || user_can($user, 'scan_event_tickets');
+    $staff_status  = get_user_meta($user->ID, '_ep_staff_status', true);
+    if ($is_gate_staff && !in_array($staff_status, ['suspended', 'revoked', 'inactive'], true)) {
+        return true;
+    }
+
+    return false;
+}
+
+/**
+ * Helper: Retrieve event IDs assigned to a Gate Staff user.
+ */
+function eventpass_get_staff_assigned_event_ids($user_id) {
+    $raw = get_user_meta(intval($user_id), '_ep_assigned_event_ids', true);
+    if (is_string($raw) && $raw !== '') {
+        $raw = array_map('trim', explode(',', $raw));
+    }
+    if (!is_array($raw)) {
+        return [];
+    }
+    return array_values(array_unique(array_filter(array_map('intval', $raw), function ($id) {
+        return $id > 0;
+    })));
+}
+
+/**
+ * Helper: Verify whether current user is authorized to scan/view a specific event.
+ */
+function eventpass_user_can_scan_event($event_id, $user = null) {
+    if (!$user) {
+        if (!is_user_logged_in()) {
+            return new WP_Error('rest_forbidden', __('Authentication required for Gate Scanner access.', 'eventpass-core'), ['status' => 401]);
+        }
+        $user = wp_get_current_user();
+    }
+
+    if (!$user || !$user->exists()) {
+        return new WP_Error('rest_forbidden', __('Authentication required for Gate Scanner access.', 'eventpass-core'), ['status' => 401]);
+    }
+
+    if (user_can($user, 'manage_options')) {
+        return true;
+    }
+
+    $roles        = (array) $user->roles;
+    $is_organiser = in_array('event_organiser', $roles, true)
+        || in_array('ep_organiser', $roles, true)
+        || user_can($user, 'edit_ep_events');
+    $org_status   = get_user_meta($user->ID, '_ep_organiser_status', true);
+
+    $is_gate_staff = in_array('event_gate_staff', $roles, true) || user_can($user, 'scan_event_tickets');
+    $staff_status  = get_user_meta($user->ID, '_ep_staff_status', true);
+
+    $active_org   = $is_organiser && !in_array($org_status, ['pending', 'rejected', 'suspended'], true);
+    $active_staff = $is_gate_staff && !in_array($staff_status, ['suspended', 'revoked', 'inactive'], true);
+
+    if (!$active_org && !$active_staff) {
+        return new WP_Error('rest_forbidden', __('Approved Organiser, Gate Staff, or Admin permissions required.', 'eventpass-core'), ['status' => 403]);
+    }
+
+    $event_id = intval($event_id);
     if ($event_id <= 0 || get_post_type($event_id) !== 'ep_event') {
         return new WP_Error('rest_forbidden', __('A valid event_id is required for Gate Scanner access.', 'eventpass-core'), ['status' => 403]);
     }
 
-    $author_id = intval(get_post_field('post_author', $event_id));
-    if ($author_id !== $user->ID) {
-        return new WP_Error('rest_forbidden', __('You can only manage gate check-in for your own events.', 'eventpass-core'), ['status' => 403]);
+    if ($active_org && intval(get_post_field('post_author', $event_id)) === $user->ID) {
+        return true;
     }
-    return true;
+
+    if ($active_staff) {
+        $assigned_ids = eventpass_get_staff_assigned_event_ids($user->ID);
+        if (in_array($event_id, $assigned_ids, true)) {
+            return true;
+        }
+    }
+
+    return new WP_Error('rest_forbidden', __('You can only manage gate check-in for your own or assigned events.', 'eventpass-core'), ['status' => 403]);
+}
+
+/**
+ * RBAC permission callback for Gate Scanner & Attendee Roster endpoints (SOW Section 9).
+ */
+function eventpass_scanner_permission_check(WP_REST_Request $request) {
+    return eventpass_user_can_scan_event(intval($request->get_param('event_id')));
 }
 
 /**
@@ -90,11 +172,18 @@ function eventpass_rest_handle_event_attendees(WP_REST_Request $request) {
         return new WP_REST_Response(['error' => 'Missing event_id', 'attendees' => []], 400);
     }
 
+    $req_limit = intval($request->get_param('limit'));
+    $limit     = ($req_limit > 0) ? min(1000, $req_limit) : 500;
+    $paged     = max(1, intval($request->get_param('paged')));
+
     $tickets = get_posts([
-        'post_type'      => 'ep_ticket',
-        'post_status'    => 'publish',
-        'posts_per_page' => -1,
-        'meta_query'     => [
+        'post_type'              => 'ep_ticket',
+        'post_status'            => 'publish',
+        'posts_per_page'         => $limit,
+        'paged'                  => $paged,
+        'no_found_rows'          => true,
+        'update_post_term_cache' => false,
+        'meta_query'             => [
             'relation' => 'OR',
             [
                 'key'     => '_ep_ticket_event_id',
@@ -120,6 +209,7 @@ function eventpass_rest_handle_event_attendees(WP_REST_Request $request) {
         $tier       = get_post_meta($t->ID, '_ep_ticket_tier', true) ?: get_post_meta($t->ID, '_ep_tier', true) ?: 'General';
         $status     = get_post_meta($t->ID, '_ep_ticket_status', true) ?: get_post_meta($t->ID, '_ep_status', true) ?: 'valid';
         $scanned_at = get_post_meta($t->ID, '_ep_ticket_scanned_at', true) ?: get_post_meta($t->ID, '_ep_scanned_at', true);
+        $scanned_by = intval(get_post_meta($t->ID, '_ep_ticket_scanned_by', true));
         $order_id   = get_post_meta($t->ID, '_ep_ticket_order_id', true) ?: get_post_meta($t->ID, '_ep_order_id', true);
 
         $attendees[] = [
@@ -131,6 +221,7 @@ function eventpass_rest_handle_event_attendees(WP_REST_Request $request) {
             'tier'       => $tier,
             'status'     => $status,
             'scanned_at' => $scanned_at,
+            'scanned_by' => $scanned_by,
             'order_id'   => $order_id,
             'issued_at'  => get_the_date('Y-m-d H:i', $t->ID)
         ];
@@ -154,9 +245,11 @@ function eventpass_rest_handle_scan(WP_REST_Request $request) {
 }
 
 /**
- * Core Ticket Verification Logic
+ * Core Ticket Verification Logic (Atomic / Race-Safe via InnoDB Transaction + GET_LOCK)
  */
 function eventpass_validate_ticket_scan($code, $event_id = 0) {
+    global $wpdb;
+
     if (!$code) {
         return [
             'status'   => 'error',
@@ -167,27 +260,19 @@ function eventpass_validate_ticket_scan($code, $event_id = 0) {
         ];
     }
 
-    // Query ticket post by token
-    $tickets = get_posts([
-        'post_type'   => 'ep_ticket',
-        'meta_query'  => [
-            'relation' => 'OR',
-            [
-                'key'     => '_ep_ticket_token',
-                'value'   => $code,
-                'compare' => '=',
-            ],
-            [
-                'key'     => '_ep_token',
-                'value'   => $code,
-                'compare' => '=',
-            ]
-        ],
-        'post_status' => 'publish',
-        'numberposts' => 1,
-    ]);
+    // Direct indexed lookup for ticket post ID by token
+    $ticket_id = intval($wpdb->get_var($wpdb->prepare(
+        "SELECT p.ID FROM {$wpdb->posts} p
+         INNER JOIN {$wpdb->postmeta} pm ON p.ID = pm.post_id
+         WHERE p.post_type = 'ep_ticket'
+           AND p.post_status = 'publish'
+           AND pm.meta_key IN ('_ep_ticket_token', '_ep_token')
+           AND pm.meta_value = %s
+         LIMIT 1",
+        $code
+    )));
 
-    if (empty($tickets)) {
+    if ($ticket_id <= 0) {
         return [
             'result'   => 'invalid',
             'title'    => 'INVALID TICKET',
@@ -196,21 +281,18 @@ function eventpass_validate_ticket_scan($code, $event_id = 0) {
         ];
     }
 
-    $ticket = $tickets[0];
-    $ticket_id = $ticket->ID;
-
     // Check Event Association & Ownership (defense-in-depth against cross-event scanning)
     $ticket_event_id = intval(get_post_meta($ticket_id, '_ep_ticket_event_id', true) ?: get_post_meta($ticket_id, '_ep_event_id', true));
-    if (!current_user_can('manage_options')) {
-        if ($event_id <= 0 || $ticket_event_id <= 0 || intval(get_post_field('post_author', $ticket_event_id)) !== get_current_user_id()) {
-            return [
-                'result'   => 'forbidden',
-                'title'    => 'UNAUTHORIZED EVENT ACCESS',
-                'message'  => 'You are not authorized to scan tickets for this event.',
-                'severity' => 'danger'
-            ];
-        }
+    $auth_check = eventpass_user_can_scan_event($ticket_event_id);
+    if (is_wp_error($auth_check) || $auth_check !== true) {
+        return [
+            'result'   => 'forbidden',
+            'title'    => 'UNAUTHORIZED EVENT ACCESS',
+            'message'  => 'You are not authorized to scan tickets for this event.',
+            'severity' => 'danger'
+        ];
     }
+
     if ($event_id > 0 && $ticket_event_id > 0 && $ticket_event_id !== $event_id) {
         $actual_event_title = get_the_title($ticket_event_id) ?: "Event #{$ticket_event_id}";
         return [
@@ -221,57 +303,125 @@ function eventpass_validate_ticket_scan($code, $event_id = 0) {
         ];
     }
 
-    $status = get_post_meta($ticket_id, '_ep_ticket_status', true) ?: (get_post_meta($ticket_id, '_ep_status', true) ?: 'valid');
     $holder = get_post_meta($ticket_id, '_ep_ticket_holder', true) ?: (get_post_meta($ticket_id, '_ep_holder_name', true) ?: 'Guest');
     $tier   = get_post_meta($ticket_id, '_ep_ticket_tier', true) ?: (get_post_meta($ticket_id, '_ep_tier', true) ?: 'Standard');
 
-    if ($status === 'already_used') {
-        $scanned_at = get_post_meta($ticket_id, '_ep_ticket_scanned_at', true) ?: get_post_meta($ticket_id, '_ep_scanned_at', true);
+    // Acquire per-ticket advisory lock + InnoDB row lock so simultaneous scans cannot double-admit
+    $lock_name = "ep_scan_{$ticket_id}";
+    $acquired  = $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, 5)', $lock_name));
+    if ((string) $acquired !== '1') {
         return [
-            'result'     => 'already_used',
-            'title'      => 'ALREADY USED (DUPLICATE)',
-            'holder'     => $holder,
-            'tier'       => $tier,
-            'message'    => sprintf('Ticket for %s (%s) was already checked in at %s. DENY ENTRY.', $holder, $tier, $scanned_at ?: 'earlier today'),
-            'severity'   => 'warning',
-            'scanned_at' => $scanned_at
+            'result'   => 'busy',
+            'title'    => 'SCAN IN PROGRESS',
+            'message'  => 'This ticket is currently being validated by another scanner. Please retry.',
+            'severity' => 'warning'
         ];
     }
 
-    if ($status === 'cancelled' || $status === 'refunded') {
+    $in_tx = false;
+    try {
+        $wpdb->query('START TRANSACTION');
+        $in_tx = true;
+
+        // Read authoritative status directly from InnoDB with FOR UPDATE lock (bypass WP object cache)
+        $meta_rows = $wpdb->get_results($wpdb->prepare(
+            "SELECT meta_id, meta_key, meta_value FROM {$wpdb->postmeta}
+             WHERE post_id = %d
+               AND meta_key IN ('_ep_ticket_status', '_ep_status', '_ep_ticket_scanned_at', '_ep_scanned_at')
+             FOR UPDATE",
+            $ticket_id
+        ), ARRAY_A);
+
+        $meta_map = [];
+        foreach ($meta_rows as $r) {
+            if (!isset($meta_map[$r['meta_key']])) {
+                $meta_map[$r['meta_key']] = $r['meta_value'];
+            }
+        }
+
+        $status = !empty($meta_map['_ep_ticket_status'])
+            ? $meta_map['_ep_ticket_status']
+            : (!empty($meta_map['_ep_status']) ? $meta_map['_ep_status'] : 'valid');
+
+        if ($status === 'already_used') {
+            $scanned_at = $meta_map['_ep_ticket_scanned_at'] ?? ($meta_map['_ep_scanned_at'] ?? '');
+            $wpdb->query('ROLLBACK');
+            $in_tx = false;
+            return [
+                'result'     => 'already_used',
+                'title'      => 'ALREADY USED (DUPLICATE)',
+                'holder'     => $holder,
+                'tier'       => $tier,
+                'message'    => sprintf('Ticket for %s (%s) was already checked in at %s. DENY ENTRY.', $holder, $tier, $scanned_at ?: 'earlier today'),
+                'severity'   => 'warning',
+                'scanned_at' => $scanned_at
+            ];
+        }
+
+        if ($status === 'cancelled' || $status === 'refunded') {
+            $wpdb->query('ROLLBACK');
+            $in_tx = false;
+            return [
+                'result'   => 'cancelled',
+                'title'    => 'TICKET CANCELLED / REFUNDED',
+                'holder'   => $holder,
+                'tier'     => $tier,
+                'message'  => sprintf('This pass for %s was voided or refunded. Not valid for admission.', $holder),
+                'severity' => 'danger'
+            ];
+        }
+
+        if ($status === 'valid') {
+            $time_str   = current_time('mysql');
+            $scanner_id = get_current_user_id();
+
+            $upsert_meta = function ($key, $val) use ($wpdb, $ticket_id) {
+                $exists = $wpdb->get_var($wpdb->prepare(
+                    "SELECT meta_id FROM {$wpdb->postmeta} WHERE post_id = %d AND meta_key = %s ORDER BY meta_id ASC LIMIT 1",
+                    $ticket_id,
+                    $key
+                ));
+                if ($exists) {
+                    $wpdb->update($wpdb->postmeta, ['meta_value' => $val], ['meta_id' => $exists], ['%s'], ['%d']);
+                } else {
+                    $wpdb->insert($wpdb->postmeta, ['post_id' => $ticket_id, 'meta_key' => $key, 'meta_value' => $val], ['%d', '%s', '%s']);
+                }
+            };
+
+            $upsert_meta('_ep_ticket_status', 'already_used');
+            $upsert_meta('_ep_status', 'already_used');
+            $upsert_meta('_ep_ticket_scanned_at', $time_str);
+            $upsert_meta('_ep_scanned_at', $time_str);
+            $upsert_meta('_ep_ticket_scanned_by', (string) $scanner_id);
+
+            $wpdb->query('COMMIT');
+            $in_tx = false;
+            wp_cache_delete($ticket_id, 'post_meta');
+
+            return [
+                'result'      => 'valid',
+                'title'       => 'ENTRY APPROVED',
+                'holder'      => $holder,
+                'tier'        => $tier,
+                'message'     => sprintf('Welcome %s! Ticket validated successfully.', $holder),
+                'severity'    => 'success',
+                'approved_at' => $time_str,
+                'scanned_by'  => $scanner_id,
+            ];
+        }
+
+        $wpdb->query('ROLLBACK');
+        $in_tx = false;
         return [
-            'result'   => 'cancelled',
-            'title'    => 'TICKET CANCELLED / REFUNDED',
-            'holder'   => $holder,
-            'tier'     => $tier,
-            'message'  => sprintf('This pass for %s was voided or refunded. Not valid for admission.', $holder),
-            'severity' => 'danger'
+            'result'  => 'unknown',
+            'message' => 'Unrecognized ticket state.'
         ];
+    } finally {
+        if ($in_tx) {
+            $wpdb->query('ROLLBACK');
+        }
+        $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock_name));
     }
-
-    if ($status === 'valid') {
-        // Approve admission & transition status
-        $time_str = current_time('mysql');
-        update_post_meta($ticket_id, '_ep_ticket_status', 'already_used');
-        update_post_meta($ticket_id, '_ep_status', 'already_used');
-        update_post_meta($ticket_id, '_ep_ticket_scanned_at', $time_str);
-        update_post_meta($ticket_id, '_ep_scanned_at', $time_str);
-
-        return [
-            'result'      => 'valid',
-            'title'       => 'ENTRY APPROVED',
-            'holder'      => $holder,
-            'tier'        => $tier,
-            'message'     => sprintf('Welcome %s! Ticket validated successfully.', $holder),
-            'severity'    => 'success',
-            'approved_at' => $time_str
-        ];
-    }
-
-    return [
-        'result'  => 'unknown',
-        'message' => 'Unrecognized ticket state.'
-    ];
 }
 
 /**
@@ -283,40 +433,52 @@ function eventpass_rest_handle_gate_stats(WP_REST_Request $request) {
 }
 
 /**
- * Calculate gate statistics for an event
+ * Calculate gate statistics for an event (optimized SQL aggregation, avoids posts_per_page => -1)
  */
 function eventpass_get_gate_attendance_stats($event_id = 0) {
-    $meta_query = [];
+    global $wpdb;
+    $event_id = intval($event_id);
+
     if ($event_id > 0) {
-        $meta_query = [
-            'relation' => 'OR',
-            [
-                'key'     => '_ep_ticket_event_id',
-                'value'   => $event_id,
-                'compare' => '=',
-            ],
-            [
-                'key'     => '_ep_event_id',
-                'value'   => $event_id,
-                'compare' => '=',
-            ]
-        ];
+        $rows = $wpdb->get_results($wpdb->prepare(
+            "SELECT COALESCE(pm_st.meta_value, pm_st_legacy.meta_value, 'valid') AS ticket_status, COUNT(DISTINCT p.ID) AS cnt
+             FROM {$wpdb->posts} p
+             INNER JOIN {$wpdb->postmeta} pm_ev
+                ON p.ID = pm_ev.post_id
+               AND pm_ev.meta_key IN ('_ep_ticket_event_id', '_ep_event_id')
+               AND pm_ev.meta_value = %d
+             LEFT JOIN {$wpdb->postmeta} pm_st
+                ON p.ID = pm_st.post_id AND pm_st.meta_key = '_ep_ticket_status'
+             LEFT JOIN {$wpdb->postmeta} pm_st_legacy
+                ON p.ID = pm_st_legacy.post_id AND pm_st_legacy.meta_key = '_ep_status'
+             WHERE p.post_type = 'ep_ticket' AND p.post_status = 'publish'
+             GROUP BY ticket_status",
+            $event_id
+        ), ARRAY_A);
+    } else {
+        $rows = $wpdb->get_results(
+            "SELECT COALESCE(pm_st.meta_value, pm_st_legacy.meta_value, 'valid') AS ticket_status, COUNT(DISTINCT p.ID) AS cnt
+             FROM {$wpdb->posts} p
+             LEFT JOIN {$wpdb->postmeta} pm_st
+                ON p.ID = pm_st.post_id AND pm_st.meta_key = '_ep_ticket_status'
+             LEFT JOIN {$wpdb->postmeta} pm_st_legacy
+                ON p.ID = pm_st_legacy.post_id AND pm_st_legacy.meta_key = '_ep_status'
+             WHERE p.post_type = 'ep_ticket' AND p.post_status = 'publish'
+             GROUP BY ticket_status",
+            ARRAY_A
+        );
     }
 
-    $all_tickets = get_posts([
-        'post_type'      => 'ep_ticket',
-        'post_status'    => 'publish',
-        'posts_per_page' => -1,
-        'meta_query'     => $meta_query
-    ]);
-
-    $total_sold = count($all_tickets);
+    $total_sold = 0;
     $checked_in = 0;
-
-    foreach ($all_tickets as $t) {
-        $st = get_post_meta($t->ID, '_ep_ticket_status', true) ?: get_post_meta($t->ID, '_ep_status', true);
+    foreach ($rows as $row) {
+        $cnt = intval($row['cnt']);
+        $st  = $row['ticket_status'];
+        if ($st !== 'cancelled' && $st !== 'refunded') {
+            $total_sold += $cnt;
+        }
         if ($st === 'already_used') {
-            $checked_in++;
+            $checked_in += $cnt;
         }
     }
 
@@ -330,7 +492,7 @@ function eventpass_get_gate_attendance_stats($event_id = 0) {
     ];
 }
 
-// Authenticated AJAX Fallback Hook (POST + Nonce + Event Ownership enforced)
+// Authenticated AJAX Fallback Hook (POST + Nonce + Unified RBAC & Organiser Status + Event Ownership)
 add_action('wp_ajax_eventpass_scan_ticket', function () {
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
         wp_send_json_error(['message' => 'Method not allowed'], 405);
@@ -339,15 +501,17 @@ add_action('wp_ajax_eventpass_scan_ticket', function () {
     if (empty($nonce) || !wp_verify_nonce($nonce, 'wp_rest')) {
         wp_send_json_error(['message' => 'Invalid security nonce'], 403);
     }
-    if (!current_user_can('manage_options') && !current_user_can('edit_ep_events')) {
-        wp_send_json_error(['message' => 'Unauthorized'], 403);
-    }
+
     $code     = strtoupper(sanitize_text_field($_POST['code'] ?? ''));
     $event_id = intval($_POST['event_id'] ?? 0);
-    if (!current_user_can('manage_options')) {
-        if ($event_id <= 0 || intval(get_post_field('post_author', $event_id)) !== get_current_user_id()) {
-            wp_send_json_error(['message' => 'You can only scan tickets for your own events.'], 403);
-        }
+
+    $perm = eventpass_user_can_scan_event($event_id);
+    if (is_wp_error($perm) || $perm !== true) {
+        $err_data = is_wp_error($perm) ? $perm->get_error_data() : [];
+        $status   = is_array($err_data) && isset($err_data['status']) ? intval($err_data['status']) : 403;
+        $msg      = is_wp_error($perm) ? $perm->get_error_message() : 'Unauthorized';
+        wp_send_json_error(['message' => $msg], $status);
     }
+
     wp_send_json(eventpass_validate_ticket_scan($code, $event_id));
 });

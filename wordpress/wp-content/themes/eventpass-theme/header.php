@@ -62,7 +62,8 @@
                 $hdr_is_admin = is_user_logged_in() && current_user_can('manage_options');
                 $hdr_user     = is_user_logged_in() ? wp_get_current_user() : null;
                 $hdr_is_org   = $hdr_user && (in_array('ep_organiser', (array)$hdr_user->roles, true) || in_array('event_organiser', (array)$hdr_user->roles, true) || current_user_can('edit_ep_events'));
-                if ($hdr_is_admin || $hdr_is_org) : ?>
+                $hdr_can_scan = function_exists('eventpass_user_can_access_scanner') ? eventpass_user_can_access_scanner($hdr_user) : ($hdr_is_admin || $hdr_is_org);
+                if ($hdr_can_scan) : ?>
                     <a href="<?php echo esc_url(home_url('/gate-scanner')); ?>" style="color: var(--ep-teal);">Gate Check-In Portal</a>
                 <?php endif; ?>
                 <?php if ($hdr_is_admin) : ?>
@@ -179,8 +180,10 @@
 
                 <div class="ep-mobile-drawer-footer">
                     <a href="<?php echo esc_url(home_url('/faqs')); ?>">Help & FAQs</a>
-                    <span>•</span>
-                    <a href="<?php echo esc_url(home_url('/gate-scanner')); ?>" style="color: var(--ep-teal-dark); font-weight: 700;">Gate Scanner Portal</a>
+                    <?php if ($hdr_can_scan) : ?>
+                        <span>•</span>
+                        <a href="<?php echo esc_url(home_url('/gate-scanner')); ?>" style="color: var(--ep-teal-dark); font-weight: 700;">Gate Scanner Portal</a>
+                    <?php endif; ?>
                 </div>
             </div>
         </div>
