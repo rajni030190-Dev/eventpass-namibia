@@ -33,6 +33,42 @@ if ( isset($_GET['ep_resend_verify']) && check_admin_referer('ep_resend_action',
 
 $is_email_verified = get_user_meta( $user_id, '_ep_email_verified', true ) === '1';
 
+// Handle Customer EFT Transaction Reference Submission
+$eft_msg = '';
+$eft_err = '';
+if ( $_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_submit_eft_proof']) ) {
+    if ( ! isset($_POST['ep_eft_proof_nonce']) || ! wp_verify_nonce($_POST['ep_eft_proof_nonce'], 'ep_submit_eft_proof_action') ) {
+        $eft_err = 'Security session expired. Please refresh and try again.';
+    } else {
+        $target_oid = intval($_POST['eft_order_id'] ?? 0);
+        $eft_ref    = sanitize_text_field(trim($_POST['eft_transaction_ref'] ?? ''));
+        $eft_note   = sanitize_text_field(trim($_POST['eft_payment_note'] ?? ''));
+
+        $ord_post   = get_post($target_oid);
+        $ord_uid    = intval(get_post_meta($target_oid, '_ep_order_user_id', true));
+        $ord_email  = get_post_meta($target_oid, '_ep_order_customer_email', true);
+        $ord_status = get_post_meta($target_oid, '_ep_order_payment_status', true) ?: 'pending';
+
+        $is_owner = ($ord_uid > 0 && $ord_uid === intval($user_id))
+                 || (!empty($ord_email) && strcasecmp($ord_email, $user_email) === 0);
+
+        if ( ! $ord_post || $ord_post->post_type !== 'ep_order' || ! $is_owner ) {
+            $eft_err = 'Order not found or not authorized.';
+        } elseif ( $ord_status !== 'pending' ) {
+            $eft_err = 'This booking is no longer awaiting EFT payment.';
+        } elseif ( empty($eft_ref) ) {
+            $eft_err = 'Please enter your bank EFT transaction reference number.';
+        } else {
+            update_post_meta($target_oid, '_ep_eft_customer_ref', $eft_ref);
+            update_post_meta($target_oid, '_ep_eft_customer_note', $eft_note);
+            update_post_meta($target_oid, '_ep_eft_submitted_at', current_time('mysql'));
+            update_post_meta($target_oid, '_ep_eft_status', 'proof_submitted');
+            $ord_num_disp = get_post_meta($target_oid, '_ep_order_number', true) ?: ('EP-' . $target_oid);
+            $eft_msg = "EFT reference \"{$eft_ref}\" submitted for booking {$ord_num_disp}. Admin will verify and issue your QR passes shortly.";
+        }
+    }
+}
+
 // Handle Customer Account Details Update (SOW 4.2)
 $profile_msg = '';
 $profile_err = '';
@@ -386,6 +422,73 @@ get_header();
                     <a href="<?php echo esc_url(home_url('/explore-events')); ?>" class="ep-btn ep-btn-primary ep-btn-md">
                         <span>Browse Available Events &rarr;</span>
                     </a>
+                </div>
+            <?php endif; ?>
+
+            <!-- Pending EFT Bookings & Proof Submission -->
+            <?php
+            $pending_eft_orders = array_filter($user_orders, function ($o) {
+                $st = get_post_meta($o->ID, '_ep_order_payment_status', true) ?: 'pending';
+                $pm = get_post_meta($o->ID, '_ep_order_payment_method', true) ?: 'eft';
+                return $st === 'pending' && ($pm === 'eft' || $pm === '');
+            });
+            $eft_bank_cust = function_exists('eventpass_get_eft_bank_details') ? eventpass_get_eft_bank_details() : [
+                'bank_name' => 'Nedbank Namibia Limited', 'account_name' => 'VIVRI INVESTMENT CC',
+                'account_type' => 'BUSINESS ACCOUNT', 'account_number' => '11990742288',
+                'branch_name' => 'INDEPENDENCE', 'branch_code' => '461038', 'swift_code' => 'NEDSNANX',
+                'proof_email' => 'sales@eventpass.com.na',
+            ];
+            ?>
+            <?php if ( ! empty($eft_msg) ) : ?>
+                <div class="no-print" style="background: #ECFDF5; border: 1px solid #A7F3D0; color: #065F46; border-radius: 10px; padding: 1rem 1.25rem; margin-bottom: 1.5rem; font-weight: 700;">
+                    ✅ <?php echo esc_html($eft_msg); ?>
+                </div>
+            <?php endif; ?>
+            <?php if ( ! empty($eft_err) ) : ?>
+                <div class="no-print" style="background: #FEF2F2; border: 1px solid #FECACA; color: #991B1B; border-radius: 10px; padding: 1rem 1.25rem; margin-bottom: 1.5rem; font-weight: 700;">
+                    ❌ <?php echo esc_html($eft_err); ?>
+                </div>
+            <?php endif; ?>
+
+            <?php if ( ! empty($pending_eft_orders) ) : ?>
+                <div id="pending-eft" class="no-print" style="background: #FFFBEB; border: 1px solid #FDE68A; border-radius: var(--ep-radius-lg); padding: 1.75rem; box-shadow: var(--ep-shadow-sm); margin-bottom: 2rem;">
+                    <h3 style="font-size: 1.2rem; font-weight: 800; color: #92400E; margin: 0 0 0.35rem 0;">⏳ Pending Instant EFT Bookings (<?php echo count($pending_eft_orders); ?>)</h3>
+                    <p style="font-size: 0.86rem; color: #78350F; margin: 0 0 1.15rem 0; line-height: 1.5;">
+                        Transfer to <strong><?php echo esc_html($eft_bank_cust['bank_name']); ?></strong> • Account: <strong><?php echo esc_html($eft_bank_cust['account_name']); ?></strong> • Acc No: <strong><?php echo esc_html($eft_bank_cust['account_number']); ?></strong> (Branch: <?php echo esc_html($eft_bank_cust['branch_name']); ?> / Code: <?php echo esc_html($eft_bank_cust['branch_code']); ?>). Email proof to <a href="mailto:<?php echo esc_attr($eft_bank_cust['proof_email']); ?>" style="color: #0284C7; font-weight: 700;"><?php echo esc_html($eft_bank_cust['proof_email']); ?></a> or submit your EFT reference below:
+                    </p>
+                    <div style="display: flex; flex-direction: column; gap: 1rem;">
+                        <?php foreach ( $pending_eft_orders as $pe ) :
+                            $pe_num   = get_post_meta($pe->ID, '_ep_order_number', true) ?: ('EP-' . $pe->ID);
+                            $pe_ev    = get_post_meta($pe->ID, '_ep_order_event_id', true);
+                            $pe_title = $pe_ev ? get_the_title($pe_ev) : 'EventPass Booking';
+                            $pe_tot   = floatval(get_post_meta($pe->ID, '_ep_order_total', true));
+                            $pe_ref   = get_post_meta($pe->ID, '_ep_eft_customer_ref', true);
+                        ?>
+                            <div style="background: #ffffff; border: 1px solid #FDE68A; border-radius: 10px; padding: 1.1rem 1.25rem;">
+                                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.75rem;">
+                                    <div>
+                                        <code style="font-weight: 800; color: #0284C7; font-size: 0.95rem;"><?php echo esc_html($pe_num); ?></code>
+                                        <strong style="color: var(--ep-navy); margin-left: 0.5rem;"><?php echo esc_html($pe_title); ?></strong>
+                                    </div>
+                                    <strong style="color: #047857; font-size: 1rem;">N$ <?php echo number_format($pe_tot, 2); ?></strong>
+                                </div>
+                                <?php if ( ! empty($pe_ref) ) : ?>
+                                    <div style="font-size: 0.85rem; color: #065F46; background: #ECFDF5; padding: 0.5rem 0.75rem; border-radius: 6px; font-weight: 700;">
+                                        ✓ EFT Reference Submitted: <code><?php echo esc_html($pe_ref); ?></code> — Awaiting Admin Verification
+                                    </div>
+                                <?php else : ?>
+                                    <form method="POST" style="display: flex; gap: 0.65rem; flex-wrap: wrap; align-items: center;">
+                                        <?php wp_nonce_field('ep_submit_eft_proof_action', 'ep_eft_proof_nonce'); ?>
+                                        <input type="hidden" name="ep_submit_eft_proof" value="1">
+                                        <input type="hidden" name="eft_order_id" value="<?php echo intval($pe->ID); ?>">
+                                        <input type="text" name="eft_transaction_ref" required placeholder="Bank EFT Reference (e.g. NED-984312)" style="flex: 1; min-width: 200px; padding: 0.55rem 0.8rem; border: 1px solid #CBD5E1; border-radius: 6px; font-size: 0.85rem;">
+                                        <input type="text" name="eft_payment_note" placeholder="Optional note / bank used" style="flex: 1; min-width: 160px; padding: 0.55rem 0.8rem; border: 1px solid #CBD5E1; border-radius: 6px; font-size: 0.85rem;">
+                                        <button type="submit" class="ep-btn ep-btn-primary ep-btn-sm">Submit Reference</button>
+                                    </form>
+                                <?php endif; ?>
+                            </div>
+                        <?php endforeach; ?>
+                    </div>
                 </div>
             <?php endif; ?>
 

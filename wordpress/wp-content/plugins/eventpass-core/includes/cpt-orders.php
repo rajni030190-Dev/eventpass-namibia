@@ -414,3 +414,29 @@ function eventpass_cancel_order($order_id) {
 
     return true;
 }
+
+/**
+ * Retrieve EventPass Namibia EFT bank account details (editable in Admin Dashboard)
+ * Seeded from the official Nedbank Namibia Bank Confirmation Letter.
+ *
+ * @return array
+ */
+function eventpass_get_eft_bank_details() {
+    $defaults = [
+        'bank_name'      => 'Nedbank Namibia Limited',
+        'account_name'   => 'VIVRI INVESTMENT CC',
+        'account_type'   => 'BUSINESS ACCOUNT',
+        'account_number' => '11990742288',
+        'branch_name'    => 'INDEPENDENCE',
+        'branch_code'    => '461038',
+        'swift_code'     => 'NEDSNANX',
+        'proof_email'    => 'sales@eventpass.com.na',
+    ];
+    $saved = get_option('ep_eft_bank_details', []);
+    if (!is_array($saved)) {
+        $saved = [];
+    }
+    return wp_parse_args(array_filter($saved, function ($v) {
+        return $v !== '' && $v !== null;
+    }), $defaults);
+}

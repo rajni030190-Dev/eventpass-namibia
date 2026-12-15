@@ -19,6 +19,8 @@ $is_non_ticketed_event = ($event && $event->post_type === 'ep_event' && function
 
 $order_confirmed = false;
 $order_pending   = false;
+$eft_pending     = false;
+$eft_order_id    = 0;
 $gateway_session = [];
 $order_result    = null;
 $checkout_error  = '';
@@ -197,6 +199,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_checkout_action'])
                 }
             }
 
+            // Interim EFT Policy: Force EFT while Card Payment gateway onboarding is finalized
+            $payment_method = 'eft';
+
             // Create Order and reserve inventory
             $order_id = eventpass_create_order([
                 'event_id'       => $event_id,
@@ -211,16 +216,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_checkout_action'])
             if (is_wp_error($order_id)) {
                 $checkout_error = $order_id->get_error_message();
             } else {
-                // SOW Compliance: Zero tickets issued on checkout submit!
-                // Orders stay strictly 'pending' until verified server-to-server IPN webhook settlement.
-                $session = EventPass_Finatic_Gateway::initiate_checkout_session($order_id, $payment_method);
-                if (!$session['success']) {
-                    $checkout_error = $session['message'] ?? 'Payment gateway session could not be established.';
-                } else {
-                    $order_pending = true;
-                    $gateway_session = $session;
-                    $pending_order = get_post($order_id);
+                // Zero tickets issued on checkout submit: order stays pending until Admin verifies EFT against bank account
+                update_post_meta($order_id, '_ep_eft_status', 'awaiting_payment');
+                if (class_exists('EventPass_Notification_Engine')) {
+                    EventPass_Notification_Engine::notify_eft_booking_instructions($order_id);
                 }
+                $eft_pending  = true;
+                $eft_order_id = $order_id;
             }
         }
     }
@@ -329,6 +331,81 @@ if ($event && $event->post_type === 'ep_event') {
                 <a href="<?php echo esc_url(home_url('/explore-events')); ?>" class="ep-btn ep-btn-outline">
                     <span>Browse More Events</span>
                 </a>
+            </div>
+        </div>
+    <?php elseif ($eft_pending && $eft_order_id > 0) :
+        $eft_order_num  = get_post_meta($eft_order_id, '_ep_order_number', true) ?: ('EP-' . $eft_order_id);
+        $eft_total      = floatval(get_post_meta($eft_order_id, '_ep_order_total', true));
+        $eft_cust_email = get_post_meta($eft_order_id, '_ep_order_customer_email', true) ?: $customer_email;
+        $eft_bank       = function_exists('eventpass_get_eft_bank_details') ? eventpass_get_eft_bank_details() : [
+            'bank_name'      => 'Nedbank Namibia Limited',
+            'account_name'   => 'VIVRI INVESTMENT CC',
+            'account_type'   => 'BUSINESS ACCOUNT',
+            'account_number' => '11990742288',
+            'branch_name'    => 'INDEPENDENCE',
+            'branch_code'    => '461038',
+            'swift_code'     => 'NEDSNANX',
+            'proof_email'    => 'sales@eventpass.com.na',
+        ];
+    ?>
+        <div style="max-width: 720px; margin: 0 auto;">
+            <div style="background: #ffffff; border: 1px solid var(--ep-slate-200); border-radius: 20px; overflow: hidden; box-shadow: 0 20px 50px rgba(11,27,61,0.08);">
+                <div style="background: linear-gradient(135deg, #060E20 0%, #0B1B3D 100%); color: #ffffff; padding: 2rem; border-bottom: 3px solid #00B4D8;">
+                    <span style="display: inline-block; background: rgba(245,158,11,0.2); color: #FCD34D; font-size: 0.75rem; font-weight: 800; padding: 4px 10px; border-radius: 999px; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 0.65rem;">
+                        ⏳ Booking Reserved — Awaiting EFT Payment
+                    </span>
+                    <h2 style="font-size: 1.75rem; font-weight: 900; margin: 0 0 0.4rem; color: #fff;">Complete Your Instant EFT Transfer</h2>
+                    <p style="margin: 0; color: #CBD5E1; font-size: 0.95rem;">
+                        We have emailed these bank details and instructions to <strong><?php echo esc_html($eft_cust_email); ?></strong>.
+                    </p>
+                </div>
+
+                <div style="padding: 2rem;">
+                    <!-- Booking Reference & Amount Highlight -->
+                    <div style="background: #F0F9FF; border: 2px solid #7DD3FC; border-radius: 14px; padding: 1.25rem 1.5rem; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.75rem;">
+                        <div>
+                            <span style="display: block; font-size: 0.75rem; font-weight: 800; color: #0369A1; text-transform: uppercase; letter-spacing: 0.5px;">Unique Booking Reference (Use as EFT Reference)</span>
+                            <strong id="epEftBookingRef" style="font-size: 1.65rem; font-weight: 900; color: #0B1B3D; letter-spacing: 0.5px;"><?php echo esc_html($eft_order_num); ?></strong>
+                        </div>
+                        <div style="text-align: right;">
+                            <span style="display: block; font-size: 0.75rem; font-weight: 800; color: #0369A1; text-transform: uppercase;">Total Amount Due</span>
+                            <strong style="font-size: 1.65rem; font-weight: 900; color: #047857;">N$ <?php echo number_format($eft_total, 2); ?></strong>
+                        </div>
+                    </div>
+
+                    <!-- Official Bank Details Table -->
+                    <h3 style="font-size: 1.1rem; font-weight: 800; color: var(--ep-navy); margin: 0 0 0.85rem;">Official Bank Account Details</h3>
+                    <div style="border: 1px solid var(--ep-slate-200); border-radius: 12px; overflow: hidden; margin-bottom: 1.75rem;">
+                        <table style="width: 100%; border-collapse: collapse; font-size: 0.94rem;">
+                            <tr style="background: #F8FAFC;"><td style="padding: 0.75rem 1rem; color: #64748B; border-bottom: 1px solid #E2E8F0; width: 42%;">Bank Name</td><td style="padding: 0.75rem 1rem; font-weight: 800; color: var(--ep-navy); border-bottom: 1px solid #E2E8F0;"><?php echo esc_html($eft_bank['bank_name']); ?></td></tr>
+                            <tr><td style="padding: 0.75rem 1rem; color: #64748B; border-bottom: 1px solid #E2E8F0;">Account Name</td><td style="padding: 0.75rem 1rem; font-weight: 800; color: var(--ep-navy); border-bottom: 1px solid #E2E8F0;"><?php echo esc_html($eft_bank['account_name']); ?></td></tr>
+                            <tr style="background: #F8FAFC;"><td style="padding: 0.75rem 1rem; color: #64748B; border-bottom: 1px solid #E2E8F0;">Type of Account</td><td style="padding: 0.75rem 1rem; font-weight: 700; color: var(--ep-navy); border-bottom: 1px solid #E2E8F0;"><?php echo esc_html($eft_bank['account_type']); ?></td></tr>
+                            <tr><td style="padding: 0.75rem 1rem; color: #64748B; border-bottom: 1px solid #E2E8F0;">Account Number</td><td style="padding: 0.75rem 1rem; font-weight: 900; color: #0284C7; font-size: 1.05rem; border-bottom: 1px solid #E2E8F0;"><?php echo esc_html($eft_bank['account_number']); ?></td></tr>
+                            <tr style="background: #F8FAFC;"><td style="padding: 0.75rem 1rem; color: #64748B; border-bottom: 1px solid #E2E8F0;">Branch</td><td style="padding: 0.75rem 1rem; font-weight: 700; color: var(--ep-navy); border-bottom: 1px solid #E2E8F0;"><?php echo esc_html($eft_bank['branch_name']); ?></td></tr>
+                            <tr><td style="padding: 0.75rem 1rem; color: #64748B; border-bottom: 1px solid #E2E8F0;">Branch Code</td><td style="padding: 0.75rem 1rem; font-weight: 700; color: var(--ep-navy); border-bottom: 1px solid #E2E8F0;"><?php echo esc_html($eft_bank['branch_code']); ?></td></tr>
+                            <tr style="background: #F8FAFC;"><td style="padding: 0.75rem 1rem; color: #64748B;">SWIFT Code</td><td style="padding: 0.75rem 1rem; font-weight: 700; color: var(--ep-navy);"><?php echo esc_html($eft_bank['swift_code']); ?></td></tr>
+                        </table>
+                    </div>
+
+                    <!-- Step-by-Step Instructions -->
+                    <div style="background: #FFFBEB; border: 1px solid #FDE68A; border-radius: 12px; padding: 1.25rem 1.5rem; margin-bottom: 1.75rem;">
+                        <h4 style="margin: 0 0 0.6rem; font-size: 0.98rem; font-weight: 800; color: #92400E;">Important Payment &amp; Verification Steps</h4>
+                        <ol style="margin: 0; padding-left: 1.25rem; color: #78350F; font-size: 0.9rem; line-height: 1.65;">
+                            <li>Make an EFT transfer of <strong>N$ <?php echo number_format($eft_total, 2); ?></strong> to the account above using <strong><?php echo esc_html($eft_order_num); ?></strong> as your reference.</li>
+                            <li>Email your proof of payment or bank transaction reference to <a href="mailto:<?php echo esc_attr($eft_bank['proof_email']); ?>" style="color: #0284C7; font-weight: 800;"><?php echo esc_html($eft_bank['proof_email']); ?></a>, or submit your reference directly in your Customer Portal.</li>
+                            <li>Once our Admin team verifies the payment in our bank account, EventPass will <strong>automatically issue and email your QR-coded tickets</strong>.</li>
+                        </ol>
+                    </div>
+
+                    <div style="display: flex; gap: 0.85rem; flex-wrap: wrap;">
+                        <a href="<?php echo esc_url(home_url('/customer-dashboard/#pending-eft')); ?>" class="ep-btn ep-btn-primary" style="flex: 1; justify-content: center;">
+                            Submit EFT Reference in Customer Portal &rarr;
+                        </a>
+                        <a href="<?php echo esc_url(home_url('/explore-events')); ?>" class="ep-btn ep-btn-outline" style="justify-content: center;">
+                            Browse More Events
+                        </a>
+                    </div>
+                </div>
             </div>
         </div>
     <?php elseif ($order_pending && !empty($gateway_session)) : 
@@ -1183,63 +1260,48 @@ if ($event && $event->post_type === 'ep_event') {
                     <?php endif; ?>
 
                     <h3 style="font-size: 1.35rem; font-weight: 800; color: var(--ep-navy); margin-bottom: 1.25rem; border-top: 1px solid var(--ep-slate-100); padding-top: 1.5rem;">
-                        2. Select Payment Gateway (Namibia)
+                        2. Select Payment Method (Namibia)
                     </h3>
 
-                    <!-- Payment Method 1: Finatic Namibia -->
-                    <div style="border: 2px solid var(--ep-teal); border-radius: var(--ep-radius-md); padding: 1.25rem; background: rgba(0,180,216,0.04); margin-bottom: 1rem; cursor: pointer;">
-                        <label style="display: flex; gap: 0.75rem; align-items: flex-start; cursor: pointer;">
-                            <input type="radio" name="payment_method" value="finatic" checked style="margin-top: 0.25rem;">
+                    <!-- Payment Method 1: Card Payment (Coming Soon - Grayed Out) -->
+                    <div style="border: 1px solid var(--ep-slate-200); border-radius: var(--ep-radius-md); padding: 1.25rem; background: #F1F5F9; margin-bottom: 1rem; opacity: 0.6; cursor: not-allowed; filter: grayscale(40%);" aria-disabled="true">
+                        <label style="display: flex; gap: 0.75rem; align-items: flex-start; cursor: not-allowed;">
+                            <input type="radio" name="payment_method_disabled" value="card" disabled style="margin-top: 0.25rem; cursor: not-allowed;">
                             <div style="flex: 1;">
-                                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.35rem;">
-                                    <strong style="color: var(--ep-navy); font-size: 1.05rem;">Finatic Namibia Payment Gateway</strong>
-                                    <span style="font-size: 0.75rem; background: var(--ep-teal-dark); color: #fff; padding: 0.2rem 0.5rem; border-radius: 4px; font-weight: 700;">OFFICIAL PARTNER</span>
+                                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.35rem; flex-wrap: wrap; gap: 0.5rem;">
+                                    <strong style="color: #64748B; font-size: 1.05rem;">Card Payment (Visa / Mastercard)</strong>
+                                    <span style="font-size: 0.72rem; background: #CBD5E1; color: #334155; padding: 0.2rem 0.6rem; border-radius: 999px; font-weight: 800; text-transform: uppercase;">Coming Soon</span>
                                 </div>
-                                <p style="font-size: 0.85rem; color: var(--ep-slate-600); margin: 0 0 0.5rem; line-height: 1.5;">
-                                    Accepts Visa & Mastercard debit/credit cards issued by Bank Windhoek, FNB Namibia, Standard Bank Namibia, Nedbank Namibia, and international cards.
+                                <p style="font-size: 0.85rem; color: #64748B; margin: 0 0 0.5rem; line-height: 1.5;">
+                                    Online debit &amp; credit card processing is currently being finalized. Please use Instant EFT below to complete your booking.
                                 </p>
-                                <div style="display: flex; gap: 0.5rem; align-items: center; margin: 0.5rem 0;">
-                                    <span style="display: inline-flex; align-items: center; gap: 4px; font-size: 0.75rem; font-weight: 800; background: #0B1B3D; color: #fff; padding: 3px 8px; border-radius: 4px; letter-spacing: 0.5px;">
-                                        <span style="color: #00B4D8;">💳</span> VISA
-                                    </span>
-                                    <span style="display: inline-flex; align-items: center; gap: 4px; font-size: 0.75rem; font-weight: 800; background: #1A1A1A; color: #fff; padding: 3px 8px; border-radius: 4px; letter-spacing: 0.5px;">
-                                        <span style="color: #EB001B;">●</span><span style="color: #F79E1B; margin-left: -5px;">●</span> MASTERCARD
-                                    </span>
-                                    <span style="font-size: 0.75rem; color: var(--ep-teal-dark); font-weight: 700;">✓ Accepted</span>
+                                <div style="display: flex; gap: 0.5rem; align-items: center;">
+                                    <span style="font-size: 0.72rem; font-weight: 800; background: #94A3B8; color: #fff; padding: 2px 7px; border-radius: 4px;">VISA</span>
+                                    <span style="font-size: 0.72rem; font-weight: 800; background: #94A3B8; color: #fff; padding: 2px 7px; border-radius: 4px;">MASTERCARD</span>
                                 </div>
-                                <span style="font-size: 0.75rem; color: var(--ep-success); font-weight: 700;">✓ Bank of Namibia NPS Authorized • 256-bit TLS Encrypted</span>
                             </div>
                         </label>
                     </div>
 
-                    <!-- Payment Method 2: DPO PayGate -->
-                    <div style="border: 1px solid var(--ep-slate-200); border-radius: var(--ep-radius-md); padding: 1.25rem; background: #fff; margin-bottom: 1rem; cursor: pointer;">
+                    <!-- Payment Method 2: Instant EFT (Active Default) -->
+                    <div style="border: 2px solid var(--ep-teal); border-radius: var(--ep-radius-md); padding: 1.25rem; background: rgba(0,180,216,0.04); margin-bottom: 1.75rem; cursor: pointer;">
                         <label style="display: flex; gap: 0.75rem; align-items: flex-start; cursor: pointer;">
-                            <input type="radio" name="payment_method" value="paygate" style="margin-top: 0.25rem;">
+                            <input type="radio" name="payment_method" value="eft" checked style="margin-top: 0.25rem; accent-color: var(--ep-teal);">
                             <div style="flex: 1;">
-                                <strong style="color: var(--ep-navy); font-size: 1rem; display: block; margin-bottom: 0.25rem;">DPO PayGate (Regional Cards)</strong>
-                                <p style="font-size: 0.85rem; color: var(--ep-slate-600); margin: 0; line-height: 1.5;">
-                                    Southern African regional payment gateway for credit cards and virtual cards.
+                                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.35rem; flex-wrap: wrap; gap: 0.5rem;">
+                                    <strong style="color: var(--ep-navy); font-size: 1.05rem;">Instant EFT (Bank Transfer)</strong>
+                                    <span style="font-size: 0.75rem; background: var(--ep-teal-dark); color: #fff; padding: 0.2rem 0.6rem; border-radius: 999px; font-weight: 700;">AVAILABLE NOW</span>
+                                </div>
+                                <p style="font-size: 0.85rem; color: var(--ep-slate-600); margin: 0 0 0.45rem; line-height: 1.5;">
+                                    Reserve your tickets with a unique booking reference and pay via EFT to our official Nedbank Namibia account. Your QR-coded tickets will be issued automatically once our team verifies your payment.
                                 </p>
+                                <span style="font-size: 0.75rem; color: var(--ep-success); font-weight: 700;">✓ Nedbank Namibia • Bank Windhoek • FNB Namibia • Standard Bank</span>
                             </div>
                         </label>
                     </div>
 
-                    <!-- Payment Method 3: Instant EFT -->
-                    <div style="border: 1px solid var(--ep-slate-200); border-radius: var(--ep-radius-md); padding: 1.25rem; background: #fff; margin-bottom: 1.75rem; cursor: pointer;">
-                        <label style="display: flex; gap: 0.75rem; align-items: flex-start; cursor: pointer;">
-                            <input type="radio" name="payment_method" value="eft" style="margin-top: 0.25rem;">
-                            <div style="flex: 1;">
-                                <strong style="color: var(--ep-navy); font-size: 1rem; display: block; margin-bottom: 0.25rem;">Instant EFT / Bank Transfer</strong>
-                                <p style="font-size: 0.85rem; color: var(--ep-slate-600); margin: 0; line-height: 1.5;">
-                                    Direct electronic funds transfer via Namibian clearing houses.
-                                </p>
-                            </div>
-                        </label>
-                    </div>
-
-                    <button type="submit" id="epPaySubmitBtn" class="ep-btn ep-btn-primary ep-btn-lg" style="width: 100%; justify-content: center; height: 52px; font-size: 1.1rem;">
-                        <span>Pay N$ <?php echo number_format($total_amount, 2); ?> via Finatic Gateway &rarr;</span>
+                    <button type="submit" id="epPaySubmitBtn" class="ep-btn ep-btn-primary ep-btn-lg" style="width: 100%; justify-content: center; height: 52px; font-size: 1.05rem;">
+                        <span>Confirm Booking &amp; Get EFT Bank Details (N$ <?php echo number_format($total_amount, 2); ?>) &rarr;</span>
                     </button>
                     
                     <p style="text-align: center; font-size: 0.75rem; color: #64748B; margin-top: 0.75rem;">

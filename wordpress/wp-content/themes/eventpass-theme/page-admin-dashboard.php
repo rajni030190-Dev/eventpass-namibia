@@ -467,6 +467,76 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_admin_nonce'])) {
                 $action_type = 'warning';
             }
         }
+
+        // N. Confirm Pending Instant EFT Payment & Auto-Issue QR Tickets
+        elseif ($admin_action === 'confirm_eft_payment') {
+            $order_id      = intval($_POST['order_id'] ?? 0);
+            $admin_eft_ref = sanitize_text_field(trim($_POST['admin_eft_ref'] ?? ''));
+            if ($order_id > 0 && get_post_type($order_id) === 'ep_order') {
+                $cur_status = get_post_meta($order_id, '_ep_order_payment_status', true) ?: 'pending';
+                if ($cur_status !== 'pending') {
+                    $action_msg  = 'Order is already processed (status: ' . esc_html($cur_status) . ').';
+                    $action_type = 'warning';
+                } else {
+                    if (!empty($admin_eft_ref)) {
+                        update_post_meta($order_id, '_ep_eft_admin_ref', $admin_eft_ref);
+                    }
+                    update_post_meta($order_id, '_ep_eft_verified_by', get_current_user_id());
+                    update_post_meta($order_id, '_ep_eft_verified_at', current_time('mysql'));
+                    update_post_meta($order_id, '_ep_eft_status', 'verified');
+
+                    $res = eventpass_complete_order($order_id, 'eft', ['admin_eft_ref' => $admin_eft_ref]);
+                    if (is_wp_error($res)) {
+                        $action_msg  = 'Failed to complete EFT order: ' . $res->get_error_message();
+                        $action_type = 'error';
+                    } else {
+                        $ord_num = $res['order_number'] ?? ('EP-' . $order_id);
+                        $t_count = is_array($res['tickets'] ?? null) ? count($res['tickets']) : 0;
+                        $action_msg  = sprintf('EFT payment confirmed for %s! %d QR-coded ticket(s) automatically issued and emailed to the customer.', $ord_num, $t_count);
+                        $action_type = 'success';
+                    }
+                }
+            }
+        }
+
+        // O. Cancel Pending EFT Booking & Release Reserved Tickets
+        elseif ($admin_action === 'cancel_eft_payment') {
+            $order_id = intval($_POST['order_id'] ?? 0);
+            if ($order_id > 0 && get_post_type($order_id) === 'ep_order') {
+                $cur_status = get_post_meta($order_id, '_ep_order_payment_status', true) ?: 'pending';
+                if ($cur_status !== 'pending') {
+                    $action_msg  = 'Only pending bookings can be cancelled.';
+                    $action_type = 'warning';
+                } else {
+                    $ord_num = get_post_meta($order_id, '_ep_order_number', true) ?: ('EP-' . $order_id);
+                    if (function_exists('eventpass_cancel_order') && eventpass_cancel_order($order_id)) {
+                        update_post_meta($order_id, '_ep_eft_status', 'cancelled');
+                        $action_msg  = sprintf('Pending EFT booking %s cancelled and reserved tickets released back to inventory.', $ord_num);
+                        $action_type = 'warning';
+                    } else {
+                        $action_msg  = 'Could not cancel booking.';
+                        $action_type = 'error';
+                    }
+                }
+            }
+        }
+
+        // P. Update Official EFT Bank Account Details
+        elseif ($admin_action === 'save_eft_bank_details') {
+            $new_bank = [
+                'bank_name'      => sanitize_text_field(trim($_POST['eft_bank_name'] ?? '')),
+                'account_name'   => sanitize_text_field(trim($_POST['eft_account_name'] ?? '')),
+                'account_type'   => sanitize_text_field(trim($_POST['eft_account_type'] ?? '')),
+                'account_number' => sanitize_text_field(trim($_POST['eft_account_number'] ?? '')),
+                'branch_name'    => sanitize_text_field(trim($_POST['eft_branch_name'] ?? '')),
+                'branch_code'    => sanitize_text_field(trim($_POST['eft_branch_code'] ?? '')),
+                'swift_code'     => sanitize_text_field(trim($_POST['eft_swift_code'] ?? '')),
+                'proof_email'    => sanitize_email(trim($_POST['eft_proof_email'] ?? 'sales@eventpass.com.na')),
+            ];
+            update_option('ep_eft_bank_details', $new_bank, false);
+            $action_msg  = 'Official EFT bank account details updated.';
+            $action_type = 'success';
+        }
     }
 }
 
@@ -480,6 +550,21 @@ $all_orders = get_posts([
     'post_status'    => 'publish',
     'posts_per_page' => -1,
 ]);
+
+$pending_eft_orders = get_posts([
+    'post_type'      => 'ep_order',
+    'post_status'    => ['pending', 'publish', 'draft'],
+    'posts_per_page' => 100,
+    'orderby'        => 'date',
+    'order'          => 'DESC',
+    'meta_query'     => [
+        [
+            'key'   => '_ep_order_payment_status',
+            'value' => 'pending',
+        ],
+    ],
+]);
+$eft_bank_cfg = function_exists('eventpass_get_eft_bank_details') ? eventpass_get_eft_bank_details() : [];
 
 foreach ($all_orders as $ord) {
     $ord_status = get_post_meta($ord->ID, '_ep_order_payment_status', true) ?: 'completed';
@@ -1062,6 +1147,116 @@ get_header();
                         </table>
                     </div>
                 <?php endif; ?>
+            </div>
+        </div>
+
+        <!-- 2B. Pending Instant EFT Payment Verification Queue -->
+        <div id="eft-verification" style="background: #fff; border: 1px solid var(--ep-slate-200); border-radius: 16px; overflow: hidden; box-shadow: var(--ep-shadow-sm); margin-bottom: 2.5rem;">
+            <div style="padding: 1.5rem 2rem; background: #1E3A8A; color: #fff; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem;">
+                <div>
+                    <h2 style="font-size: 1.3rem; font-weight: 800; margin: 0 0 0.25rem 0;">Pending Instant EFT Payments (<?php echo count($pending_eft_orders); ?>)</h2>
+                    <p style="color: #BFDBFE; font-size: 0.88rem; margin: 0;">Verify customer EFT deposits against Nedbank Namibia (<?php echo esc_html($eft_bank_cfg['account_number'] ?? '11990742288'); ?>) to automatically issue QR-coded tickets.</p>
+                </div>
+                <span style="background: rgba(251,191,36,0.25); color: #FDE68A; padding: 4px 12px; border-radius: 20px; font-size: 0.82rem; font-weight: 800;">
+                    <?php echo count($pending_eft_orders); ?> Awaiting Verification
+                </span>
+            </div>
+
+            <div style="padding: 1.5rem 2rem;">
+                <?php if (empty($pending_eft_orders)) : ?>
+                    <div style="text-align: center; padding: 2.5rem 1rem; color: #64748B;">
+                        <span style="font-size: 2.25rem; display: block; margin-bottom: 0.5rem;">🏦</span>
+                        <h4 style="font-size: 1.1rem; font-weight: 800; color: var(--ep-navy); margin-bottom: 0.25rem;">No Pending EFT Bookings</h4>
+                        <p style="margin: 0; font-size: 0.9rem;">All customer Instant EFT bookings have been verified and settled.</p>
+                    </div>
+                <?php else : ?>
+                    <div style="overflow-x: auto;">
+                        <table style="width: 100%; border-collapse: collapse; font-size: 0.9rem; text-align: left;">
+                            <thead>
+                                <tr style="border-bottom: 2px solid var(--ep-slate-200); color: #64748B; font-size: 0.78rem; text-transform: uppercase;">
+                                    <th style="padding: 0.75rem 0.75rem;">Booking Ref</th>
+                                    <th style="padding: 0.75rem 0.75rem;">Customer</th>
+                                    <th style="padding: 0.75rem 0.75rem;">Event</th>
+                                    <th style="padding: 0.75rem 0.75rem;">Amount Due</th>
+                                    <th style="padding: 0.75rem 0.75rem;">Customer EFT Ref</th>
+                                    <th style="padding: 0.75rem 0.75rem; text-align: right;">Verification Action</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php foreach ($pending_eft_orders as $pe) :
+                                    $pe_id     = $pe->ID;
+                                    $pe_num    = get_post_meta($pe_id, '_ep_order_number', true) ?: ('EP-' . $pe_id);
+                                    $pe_cname  = get_post_meta($pe_id, '_ep_order_customer_name', true) ?: 'Attendee';
+                                    $pe_cemail = get_post_meta($pe_id, '_ep_order_customer_email', true);
+                                    $pe_cphone = get_post_meta($pe_id, '_ep_order_customer_phone', true);
+                                    $pe_ev_id  = intval(get_post_meta($pe_id, '_ep_order_event_id', true));
+                                    $pe_ev     = $pe_ev_id ? get_the_title($pe_ev_id) : 'Event';
+                                    $pe_total  = floatval(get_post_meta($pe_id, '_ep_order_total', true));
+                                    $pe_cref   = get_post_meta($pe_id, '_ep_eft_customer_ref', true);
+                                    $pe_cnote  = get_post_meta($pe_id, '_ep_eft_customer_note', true);
+                                ?>
+                                    <tr style="border-bottom: 1px solid var(--ep-slate-100);">
+                                        <td style="padding: 0.9rem 0.75rem;">
+                                            <code style="font-weight: 800; color: #0284C7;"><?php echo esc_html($pe_num); ?></code>
+                                            <div style="font-size: 0.75rem; color: #64748B; margin-top: 2px;"><?php echo esc_html(get_the_date('M j, H:i', $pe_id)); ?></div>
+                                        </td>
+                                        <td style="padding: 0.9rem 0.75rem;">
+                                            <strong style="color: var(--ep-navy); display: block;"><?php echo esc_html($pe_cname); ?></strong>
+                                            <span style="font-size: 0.78rem; color: #64748B;"><?php echo esc_html($pe_cemail); ?><?php echo $pe_cphone ? ' • ' . esc_html($pe_cphone) : ''; ?></span>
+                                        </td>
+                                        <td style="padding: 0.9rem 0.75rem; font-weight: 600; color: var(--ep-navy);"><?php echo esc_html($pe_ev); ?></td>
+                                        <td style="padding: 0.9rem 0.75rem; font-weight: 900; color: #047857;">N$ <?php echo number_format($pe_total, 2); ?></td>
+                                        <td style="padding: 0.9rem 0.75rem;">
+                                            <?php if (!empty($pe_cref)) : ?>
+                                                <code style="background: #ECFDF5; color: #065F46; padding: 3px 7px; border-radius: 4px; font-weight: 700;"><?php echo esc_html($pe_cref); ?></code>
+                                                <?php if (!empty($pe_cnote)) : ?>
+                                                    <div style="font-size: 0.75rem; color: #64748B; margin-top: 2px;"><?php echo esc_html($pe_cnote); ?></div>
+                                                <?php endif; ?>
+                                            <?php else : ?>
+                                                <span style="font-size: 0.78rem; color: #94A3B8; font-style: italic;">Via <?php echo esc_html($eft_bank_cfg['proof_email'] ?? 'sales@eventpass.com.na'); ?></span>
+                                            <?php endif; ?>
+                                        </td>
+                                        <td style="padding: 0.9rem 0.75rem; text-align: right;">
+                                            <div style="display: inline-flex; gap: 0.45rem; align-items: center; flex-wrap: wrap; justify-content: flex-end;">
+                                                <form method="POST" style="display: inline-flex; gap: 0.4rem; align-items: center;" onsubmit="return confirm('Confirm EFT payment received for <?php echo esc_js($pe_num); ?> and automatically issue QR tickets?');">
+                                                    <?php wp_nonce_field('ep_admin_action_nonce', 'ep_admin_nonce'); ?>
+                                                    <input type="hidden" name="ep_admin_action" value="confirm_eft_payment">
+                                                    <input type="hidden" name="order_id" value="<?php echo intval($pe_id); ?>">
+                                                    <input type="text" name="admin_eft_ref" placeholder="Bank Stmt Ref (opt)" style="width: 130px; padding: 0.35rem 0.55rem; border: 1px solid #CBD5E1; border-radius: 6px; font-size: 0.78rem;">
+                                                    <button type="submit" class="ep-btn ep-btn-primary ep-btn-sm" style="background: #059669; border-color: #059669;">✓ Confirm &amp; Issue</button>
+                                                </form>
+                                                <form method="POST" style="display: inline;" onsubmit="return confirm('Cancel pending booking <?php echo esc_js($pe_num); ?> and release reserved tickets?');">
+                                                    <?php wp_nonce_field('ep_admin_action_nonce', 'ep_admin_nonce'); ?>
+                                                    <input type="hidden" name="ep_admin_action" value="cancel_eft_payment">
+                                                    <input type="hidden" name="order_id" value="<?php echo intval($pe_id); ?>">
+                                                    <button type="submit" class="ep-btn ep-btn-outline ep-btn-sm" style="color: #DC2626; border-color: #FECACA;">Cancel</button>
+                                                </form>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                <?php endif; ?>
+
+                <!-- Official EFT Bank Details Summary -->
+                <details style="margin-top: 1.5rem; border: 1px solid var(--ep-slate-200); border-radius: 10px; padding: 0.85rem 1.15rem; background: #F8FAFC;">
+                    <summary style="cursor: pointer; font-weight: 800; color: var(--ep-navy); font-size: 0.9rem;">🏦 Official EFT Bank Account Settings (<?php echo esc_html(($eft_bank_cfg['bank_name'] ?? 'Nedbank Namibia Limited') . ' • ' . ($eft_bank_cfg['account_number'] ?? '11990742288')); ?>)</summary>
+                    <form method="POST" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0.75rem; margin-top: 1rem;">
+                        <?php wp_nonce_field('ep_admin_action_nonce', 'ep_admin_nonce'); ?>
+                        <input type="hidden" name="ep_admin_action" value="save_eft_bank_details">
+                        <div><label style="font-size: 0.75rem; font-weight: 700; color: #475569;">Bank Name</label><input type="text" name="eft_bank_name" value="<?php echo esc_attr($eft_bank_cfg['bank_name'] ?? ''); ?>" style="width: 100%; padding: 0.45rem 0.65rem; border: 1px solid #CBD5E1; border-radius: 6px; font-size: 0.84rem;"></div>
+                        <div><label style="font-size: 0.75rem; font-weight: 700; color: #475569;">Account Name</label><input type="text" name="eft_account_name" value="<?php echo esc_attr($eft_bank_cfg['account_name'] ?? ''); ?>" style="width: 100%; padding: 0.45rem 0.65rem; border: 1px solid #CBD5E1; border-radius: 6px; font-size: 0.84rem;"></div>
+                        <div><label style="font-size: 0.75rem; font-weight: 700; color: #475569;">Account Type</label><input type="text" name="eft_account_type" value="<?php echo esc_attr($eft_bank_cfg['account_type'] ?? ''); ?>" style="width: 100%; padding: 0.45rem 0.65rem; border: 1px solid #CBD5E1; border-radius: 6px; font-size: 0.84rem;"></div>
+                        <div><label style="font-size: 0.75rem; font-weight: 700; color: #475569;">Account Number</label><input type="text" name="eft_account_number" value="<?php echo esc_attr($eft_bank_cfg['account_number'] ?? ''); ?>" style="width: 100%; padding: 0.45rem 0.65rem; border: 1px solid #CBD5E1; border-radius: 6px; font-size: 0.84rem;"></div>
+                        <div><label style="font-size: 0.75rem; font-weight: 700; color: #475569;">Branch</label><input type="text" name="eft_branch_name" value="<?php echo esc_attr($eft_bank_cfg['branch_name'] ?? ''); ?>" style="width: 100%; padding: 0.45rem 0.65rem; border: 1px solid #CBD5E1; border-radius: 6px; font-size: 0.84rem;"></div>
+                        <div><label style="font-size: 0.75rem; font-weight: 700; color: #475569;">Branch Code</label><input type="text" name="eft_branch_code" value="<?php echo esc_attr($eft_bank_cfg['branch_code'] ?? ''); ?>" style="width: 100%; padding: 0.45rem 0.65rem; border: 1px solid #CBD5E1; border-radius: 6px; font-size: 0.84rem;"></div>
+                        <div><label style="font-size: 0.75rem; font-weight: 700; color: #475569;">SWIFT Code</label><input type="text" name="eft_swift_code" value="<?php echo esc_attr($eft_bank_cfg['swift_code'] ?? ''); ?>" style="width: 100%; padding: 0.45rem 0.65rem; border: 1px solid #CBD5E1; border-radius: 6px; font-size: 0.84rem;"></div>
+                        <div><label style="font-size: 0.75rem; font-weight: 700; color: #475569;">Proof of Payment Email</label><input type="email" name="eft_proof_email" value="<?php echo esc_attr($eft_bank_cfg['proof_email'] ?? ''); ?>" style="width: 100%; padding: 0.45rem 0.65rem; border: 1px solid #CBD5E1; border-radius: 6px; font-size: 0.84rem;"></div>
+                        <div style="grid-column: 1 / -1; text-align: right;"><button type="submit" class="ep-btn ep-btn-secondary ep-btn-sm">Save Bank Details</button></div>
+                    </form>
+                </details>
             </div>
         </div>
 

@@ -601,6 +601,85 @@ HTML;
     }
 
     /**
+     * Send Instant EFT bank transfer instructions & booking reference to customer
+     */
+    public static function notify_eft_booking_instructions($order_id) {
+        $order_id = intval($order_id);
+        $order = get_post($order_id);
+        if (!$order || $order->post_type !== 'ep_order') {
+            return false;
+        }
+
+        $customer_email = get_post_meta($order_id, '_ep_order_customer_email', true);
+        if (empty($customer_email) || !is_email($customer_email)) {
+            return false;
+        }
+
+        $customer_name = get_post_meta($order_id, '_ep_order_customer_name', true) ?: 'Valued Attendee';
+        $order_number  = get_post_meta($order_id, '_ep_order_number', true) ?: ('EP-' . $order_id);
+        $event_id      = intval(get_post_meta($order_id, '_ep_order_event_id', true));
+        $event_title   = $event_id ? get_the_title($event_id) : 'EventPass Namibia Event';
+        $total_amount  = floatval(get_post_meta($order_id, '_ep_order_total', true));
+        $bank          = function_exists('eventpass_get_eft_bank_details') ? eventpass_get_eft_bank_details() : [
+            'bank_name'      => 'Nedbank Namibia Limited',
+            'account_name'   => 'VIVRI INVESTMENT CC',
+            'account_type'   => 'BUSINESS ACCOUNT',
+            'account_number' => '11990742288',
+            'branch_name'    => 'INDEPENDENCE',
+            'branch_code'    => '461038',
+            'swift_code'     => 'NEDSNANX',
+            'proof_email'    => 'sales@eventpass.com.na',
+        ];
+
+        $portal_url = esc_url(home_url('/customer-dashboard/'));
+        $c_name     = esc_html($customer_name);
+        $e_title    = esc_html($event_title);
+        $o_num      = esc_html($order_number);
+        $amount_fmt = number_format($total_amount, 2);
+
+        $b_name   = esc_html($bank['bank_name']);
+        $b_holder = esc_html($bank['account_name']);
+        $b_type   = esc_html($bank['account_type']);
+        $b_acc    = esc_html($bank['account_number']);
+        $b_branch = esc_html($bank['branch_name']);
+        $b_code   = esc_html($bank['branch_code']);
+        $b_swift  = esc_html($bank['swift_code']);
+        $p_email  = esc_html($bank['proof_email']);
+
+        $subject = "EFT Payment Instructions – Booking {$order_number} ({$event_title})";
+        $body = <<<HTML
+<p>Hi <strong>{$c_name}</strong>,</p>
+<p>Your booking for <strong>{$e_title}</strong> has been reserved! Please complete your <strong>Instant EFT</strong> bank transfer using the details below. Your QR-coded tickets will be issued automatically once our team verifies your payment.</p>
+
+<div style="background: #F0F9FF; border: 1px solid #BAE6FD; border-radius: 10px; padding: 16px; margin: 18px 0;">
+    <p style="margin: 0 0 6px; font-size: 13px; color: #0369A1;"><strong>UNIQUE BOOKING REFERENCE (Use as EFT Reference):</strong></p>
+    <p style="margin: 0 0 10px; font-size: 20px; font-weight: 900; color: #0B1B3D; letter-spacing: 0.5px;">{$o_num}</p>
+    <p style="margin: 0; font-size: 15px; color: #0B1B3D;"><strong>Amount Due:</strong> N$ {$amount_fmt}</p>
+</div>
+
+<h3 style="color: #0B1B3D; font-size: 15px; margin: 20px 0 10px;">Official Bank Account Details</h3>
+<table width="100%" cellpadding="8" cellspacing="0" style="border-collapse: collapse; border: 1px solid #E2E8F0; font-size: 14px; margin-bottom: 18px;">
+    <tr style="background: #F8FAFC;"><td style="border-bottom: 1px solid #E2E8F0; color: #64748B;">Bank Name</td><td style="border-bottom: 1px solid #E2E8F0; font-weight: 700; color: #0B1B3D;">{$b_name}</td></tr>
+    <tr><td style="border-bottom: 1px solid #E2E8F0; color: #64748B;">Account Name</td><td style="border-bottom: 1px solid #E2E8F0; font-weight: 700; color: #0B1B3D;">{$b_holder}</td></tr>
+    <tr style="background: #F8FAFC;"><td style="border-bottom: 1px solid #E2E8F0; color: #64748B;">Type of Account</td><td style="border-bottom: 1px solid #E2E8F0; font-weight: 700; color: #0B1B3D;">{$b_type}</td></tr>
+    <tr><td style="border-bottom: 1px solid #E2E8F0; color: #64748B;">Account Number</td><td style="border-bottom: 1px solid #E2E8F0; font-weight: 800; color: #0284C7;">{$b_acc}</td></tr>
+    <tr style="background: #F8FAFC;"><td style="border-bottom: 1px solid #E2E8F0; color: #64748B;">Branch</td><td style="border-bottom: 1px solid #E2E8F0; font-weight: 700; color: #0B1B3D;">{$b_branch}</td></tr>
+    <tr><td style="border-bottom: 1px solid #E2E8F0; color: #64748B;">Branch Code</td><td style="border-bottom: 1px solid #E2E8F0; font-weight: 700; color: #0B1B3D;">{$b_code}</td></tr>
+    <tr style="background: #F8FAFC;"><td style="color: #64748B;">SWIFT Code</td><td style="font-weight: 700; color: #0B1B3D;">{$b_swift}</td></tr>
+</table>
+
+<h3 style="color: #0B1B3D; font-size: 15px; margin: 18px 0 8px;">Next Steps to Receive Your Tickets</h3>
+<ol style="padding-left: 20px; margin: 0 0 18px; color: #334155; font-size: 14px; line-height: 1.7;">
+    <li>Transfer <strong>N$ {$amount_fmt}</strong> via EFT using <strong>{$o_num}</strong> as your payment reference.</li>
+    <li>Email your proof of payment or bank transaction reference to <a href="mailto:{$p_email}" style="color: #0284C7; font-weight: 700;">{$p_email}</a>, or submit your reference in your <a href="{$portal_url}" style="color: #0284C7; font-weight: 700;">Customer Portal</a>.</li>
+    <li>Once our team verifies the funds in our bank account, your QR-coded passes will be generated and emailed to you automatically.</li>
+</ol>
+HTML;
+
+        return self::send_email($customer_email, $subject, $body, 'eft_booking_instructions');
+    }
+
+    /**
      * Hook Handlers
      */
     public static function handle_post_transition($new_status, $old_status, $post) {
