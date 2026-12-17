@@ -676,10 +676,7 @@ get_header();
         <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem;">
             <div>
                 <?php $active_comm_rate = class_exists('EventPass_Commission_Engine') ? EventPass_Commission_Engine::get_platform_commission_rate() : floatval(get_option('ep_default_commission_rate', 5.0)); ?>
-                <span style="color: var(--ep-cyan); font-weight: 700; text-transform: uppercase; font-size: 0.85rem; letter-spacing: 0.5px;">
-                    <?php echo $is_admin ? 'Platform Admin Financial Console' : 'Organiser Financial & Event Console'; ?>
-                </span>
-                <h1 style="font-size: 2.25rem; font-weight: 800; margin: 0.25rem 0 0.5rem; line-height: 1.2;">
+                <h1 style="font-size: 2.25rem; font-weight: 800; margin: 0 0 0.5rem; line-height: 1.2;">
                     <?php echo esc_html($current_user->display_name ?: $current_user->user_login); ?>
                 </h1>
                 <p style="font-size: 1rem; color: #CBD5E1; margin: 0;">

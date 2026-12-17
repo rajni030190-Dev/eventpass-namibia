@@ -201,8 +201,7 @@ get_header();
     <div class="container">
         <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem;">
             <div>
-                <span style="color: var(--ep-cyan); font-weight: 700; text-transform: uppercase; font-size: 0.85rem; letter-spacing: 0.5px;">Customer Portal</span>
-                <h1 style="font-size: 2.25rem; font-weight: 800; margin: 0.25rem 0 0.5rem; line-height: 1.2;">My Bookings & Tickets</h1>
+                <h1 style="font-size: 2.25rem; font-weight: 800; margin: 0 0 0.5rem; line-height: 1.2;">My Bookings & Tickets</h1>
                 <p style="font-size: 1rem; color: #CBD5E1; margin: 0;">Access your digital tickets, download branded QR entry passes and review booking history.</p>
             </div>
             <div>
