@@ -1218,18 +1218,18 @@ get_header();
                                         </td>
                                         <td style="padding: 0.9rem 0.75rem; text-align: right;">
                                             <div style="display: inline-flex; gap: 0.45rem; align-items: center; flex-wrap: wrap; justify-content: flex-end;">
-                                                <form method="POST" style="display: inline-flex; gap: 0.4rem; align-items: center;" onsubmit="return confirm('Confirm EFT payment received for <?php echo esc_js($pe_num); ?> and automatically issue QR tickets?');">
+                                                <form method="POST" style="display: inline-flex; gap: 0.4rem; align-items: center;">
                                                     <?php wp_nonce_field('ep_admin_action_nonce', 'ep_admin_nonce'); ?>
                                                     <input type="hidden" name="ep_admin_action" value="confirm_eft_payment">
                                                     <input type="hidden" name="order_id" value="<?php echo intval($pe_id); ?>">
                                                     <input type="text" name="admin_eft_ref" placeholder="Bank Stmt Ref (opt)" style="width: 130px; padding: 0.35rem 0.55rem; border: 1px solid #CBD5E1; border-radius: 6px; font-size: 0.78rem;">
-                                                    <button type="submit" class="ep-btn ep-btn-primary ep-btn-sm" style="background: #059669; border-color: #059669;">✓ Confirm &amp; Issue</button>
+                                                    <button type="button" onclick="openAdminConfirmModal(this.closest('form'), { title: 'Confirm EFT Payment', message: 'Confirm EFT payment received for <strong><?php echo esc_js($pe_num); ?></strong> (N$ <?php echo esc_js(number_format($pe_total, 2)); ?>) and automatically issue QR tickets?', confirmText: 'Confirm &amp; Issue Tickets', icon: '🏦', theme: 'success' })" class="ep-btn ep-btn-primary ep-btn-sm" style="background: #059669; border-color: #059669;">✓ Confirm &amp; Issue</button>
                                                 </form>
-                                                <form method="POST" style="display: inline;" onsubmit="return confirm('Cancel pending booking <?php echo esc_js($pe_num); ?> and release reserved tickets?');">
+                                                <form method="POST" style="display: inline;">
                                                     <?php wp_nonce_field('ep_admin_action_nonce', 'ep_admin_nonce'); ?>
                                                     <input type="hidden" name="ep_admin_action" value="cancel_eft_payment">
                                                     <input type="hidden" name="order_id" value="<?php echo intval($pe_id); ?>">
-                                                    <button type="submit" class="ep-btn ep-btn-outline ep-btn-sm" style="color: #DC2626; border-color: #FECACA;">Cancel</button>
+                                                    <button type="button" onclick="openAdminConfirmModal(this.closest('form'), { title: 'Cancel Pending EFT Booking', message: 'Cancel pending booking <strong><?php echo esc_js($pe_num); ?></strong> and release reserved tickets back to inventory?', confirmText: 'Cancel Booking', icon: '⚠️', theme: 'danger' })" class="ep-btn ep-btn-outline ep-btn-sm" style="color: #DC2626; border-color: #FECACA;">Cancel</button>
                                                 </form>
                                             </div>
                                         </td>
