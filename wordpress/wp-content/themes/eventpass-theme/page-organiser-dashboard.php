@@ -1105,7 +1105,7 @@ get_header();
         <button type="button" onclick="document.getElementById('epEventCreateModal').style.display='none';" style="position: absolute; top: 1.5rem; right: 1.5rem; background: #F1F5F9; border: none; width: 36px; height: 36px; border-radius: 50%; font-size: 1.25rem; font-weight: 700; cursor: pointer; color: #475569; display: flex; align-items: center; justify-content: center;">&times;</button>
 
         <div style="margin-bottom: 1.5rem;">
-            <span style="color: var(--ep-teal-dark); font-weight: 800; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.5px;">SOW Event Creator</span>
+            <span style="color: var(--ep-teal-dark); font-weight: 800; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.5px;">Event Creator</span>
             <h2 style="font-size: 1.8rem; font-weight: 900; color: var(--ep-navy); margin: 0.25rem 0;">Submit New Event for Approval</h2>
             <p style="color: var(--ep-slate-600); font-size: 0.95rem; margin: 0;">Configure your event details. All submitted events require Administrator approval before going live.</p>
         </div>
@@ -1262,7 +1262,7 @@ get_header();
                 <div style="background: var(--ep-slate-50); border: 1px solid var(--ep-slate-200); border-radius: 12px; padding: 1.25rem;">
                     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem; flex-wrap: wrap; gap: 0.5rem;">
                         <div>
-                            <span style="font-size: 0.75rem; font-weight: 800; text-transform: uppercase; color: var(--ep-teal-dark); letter-spacing: 0.5px;">SOW 6.1 Ticket Categories</span>
+                            <span style="font-size: 0.75rem; font-weight: 800; text-transform: uppercase; color: var(--ep-teal-dark); letter-spacing: 0.5px;">Ticket Categories</span>
                             <strong style="color: var(--ep-navy); font-size: 0.95rem; display: block;">Ticket Inventory & Pricing Quotas</strong>
                         </div>
                         <span style="font-size: 0.75rem; color: #64748B;">Add, customize, or delete categories as needed</span>
@@ -1292,7 +1292,7 @@ get_header();
                 <!-- SOW 5.1: Event Terms & Conditions and Refund Policy -->
                 <div style="background: var(--ep-slate-50); border: 1px solid var(--ep-slate-200); border-radius: 12px; padding: 1.25rem; display: flex; flex-direction: column; gap: 1rem;">
                     <div>
-                        <span style="font-size: 0.75rem; font-weight: 800; text-transform: uppercase; color: var(--ep-teal-dark); letter-spacing: 0.5px;">SOW 5.1 Admission Rules & Policy</span>
+                        <span style="font-size: 0.75rem; font-weight: 800; text-transform: uppercase; color: var(--ep-teal-dark); letter-spacing: 0.5px;">Admission Rules & Policy</span>
                         <strong style="color: var(--ep-navy); font-size: 0.95rem; display: block;">Event Terms & Conditions & Refund Policy</strong>
                         <p style="font-size: 0.8rem; color: #64748B; margin: 0.2rem 0 0;">Specify gate entry rules (age restrictions, prohibited items) and ticket cancellation / refund terms for attendees.</p>
                     </div>
@@ -1468,7 +1468,7 @@ get_header();
                 <div style="background: var(--ep-slate-50); border: 1px solid var(--ep-slate-200); border-radius: 12px; padding: 1.25rem;">
                     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem; flex-wrap: wrap; gap: 0.5rem;">
                         <div>
-                            <span style="font-size: 0.75rem; font-weight: 800; text-transform: uppercase; color: var(--ep-teal-dark); letter-spacing: 0.5px;">SOW 6.1 Ticket Categories</span>
+                            <span style="font-size: 0.75rem; font-weight: 800; text-transform: uppercase; color: var(--ep-teal-dark); letter-spacing: 0.5px;">Ticket Categories</span>
                             <strong style="color: var(--ep-navy); font-size: 0.95rem; display: block;">Ticket Inventory & Pricing Quotas</strong>
                         </div>
                         <span style="font-size: 0.75rem; color: #64748B;">Capacity cannot be set lower than already sold</span>
@@ -1498,7 +1498,7 @@ get_header();
                 <!-- SOW 5.1: Event Terms & Conditions and Refund Policy -->
                 <div style="background: var(--ep-slate-50); border: 1px solid var(--ep-slate-200); border-radius: 12px; padding: 1.25rem; display: flex; flex-direction: column; gap: 1rem;">
                     <div>
-                        <span style="font-size: 0.75rem; font-weight: 800; text-transform: uppercase; color: var(--ep-teal-dark); letter-spacing: 0.5px;">SOW 5.1 Admission Rules & Policy</span>
+                        <span style="font-size: 0.75rem; font-weight: 800; text-transform: uppercase; color: var(--ep-teal-dark); letter-spacing: 0.5px;">Admission Rules & Policy</span>
                         <strong style="color: var(--ep-navy); font-size: 0.95rem; display: block;">Event Terms & Conditions & Refund Policy</strong>
                         <p style="font-size: 0.8rem; color: #64748B; margin: 0.2rem 0 0;">Specify gate entry rules and ticket cancellation / refund terms for attendees.</p>
                     </div>
@@ -1838,9 +1838,9 @@ function epBuildTierCardHtml(mode, index, tier) {
     <div class="ep-tier-card" data-tier-id="${orgEscape(tId)}" style="background: #ffffff; border: 1px solid var(--ep-slate-200); border-radius: 10px; padding: 0.9rem 1rem; box-shadow: 0 1px 3px rgba(0,0,0,0.04); position: relative;">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.6rem; flex-wrap: wrap; gap: 0.5rem;">
             <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
-                <span style="font-size: 0.72rem; font-weight: 800; text-transform: uppercase; color: var(--ep-teal-dark, #0d9488); letter-spacing: 0.5px;">SOW Category</span>
+                <span style="font-size: 0.72rem; font-weight: 800; text-transform: uppercase; color: var(--ep-teal-dark, #0d9488); letter-spacing: 0.5px;">Ticket Category</span>
                 <select onchange="epApplyPreset(this)" style="font-size: 0.76rem; padding: 2px 8px; border-radius: 6px; border: 1px solid #CBD5E1; background: #F8FAFC; color: #1E293B; cursor: pointer;">
-                    <option value="">-- Apply SOW Preset --</option>
+                    <option value="">-- Apply Preset --</option>
                     <option value="general">General Admission</option>
                     <option value="early_bird">Early Bird Pass</option>
                     <option value="vip">VIP Golden Circle</option>

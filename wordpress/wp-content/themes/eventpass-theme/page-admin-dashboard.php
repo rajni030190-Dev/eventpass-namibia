@@ -700,9 +700,6 @@ get_header();
     <div class="container">
         <div style="display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 1.5rem;">
             <div>
-                <div class="ep-page-pill" style="background: rgba(245,158,11,0.15); border-color: rgba(245,158,11,0.4); color: #F59E0B; margin-bottom: 0.75rem;">
-                    👑 ADMINISTRATOR COMMAND CENTRE • SOW MODULE 12
-                </div>
                 <h1 style="font-size: clamp(2rem, 4vw, 2.8rem); font-weight: 900; line-height: 1.15; margin: 0 0 0.5rem 0;">
                     Platform Governance & Administration
                 </h1>
@@ -767,7 +764,7 @@ get_header();
                 N$ <?php echo number_format($total_commission, 2); ?>
             </div>
             <div style="font-size: 0.82rem; color: #64748B; margin-top: 0.4rem; font-weight: 600;">
-                <?php echo number_format(floatval(get_option('ep_default_commission_rate', 5.0)), 2); ?>% Current SOW Rate
+                <?php echo number_format(floatval(get_option('ep_default_commission_rate', 5.0)), 2); ?>% Platform Commission Rate
             </div>
         </div>
 
@@ -1756,7 +1753,7 @@ function toggleRefundType(type) {
                         ↩️
                     </div>
                     <div>
-                        <span style="font-size: 0.75rem; font-weight: 800; text-transform: uppercase; color: #DC2626; letter-spacing: 0.5px;">SOW 7 Payment Status</span>
+                        <span style="font-size: 0.75rem; font-weight: 800; text-transform: uppercase; color: #DC2626; letter-spacing: 0.5px;">Order Payment Status</span>
                         <h3 style="font-size: 1.25rem; font-weight: 800; color: var(--ep-navy); margin: 0;">Process Order Refund</h3>
                     </div>
                 </div>

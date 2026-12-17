@@ -266,7 +266,7 @@ get_header();
             <div style="display: flex; align-items: center; gap: 0.75rem;">
                 <span style="font-size: 1.5rem;">📧</span>
                 <div>
-                    <strong style="color: #78350F;">Email Verification Pending (SOW 4.2)</strong>
+                    <strong style="color: #78350F;">Email Verification Pending</strong>
                     <p style="margin: 0.15rem 0 0; font-size: 0.85rem; color: #B45309;">Please verify your email address (<strong><?php echo esc_html($user_email); ?></strong>) to ensure uninterrupted QR ticket pass delivery.</p>
                 </div>
             </div>
