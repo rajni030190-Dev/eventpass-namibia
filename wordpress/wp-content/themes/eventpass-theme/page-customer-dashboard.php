@@ -54,7 +54,7 @@ if ( $_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_submit_eft_proof'
 
         if ( ! $ord_post || $ord_post->post_type !== 'ep_order' || ! $is_owner ) {
             $eft_err = 'Order not found or not authorized.';
-        } elseif ( $ord_status !== 'pending' ) {
+        } elseif ( $ord_status !== OrderStatus::PENDING ) {
             $eft_err = 'This booking is no longer awaiting EFT payment.';
         } elseif ( empty($eft_ref) ) {
             $eft_err = 'Please enter your bank EFT transaction reference number.';
@@ -62,7 +62,7 @@ if ( $_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_submit_eft_proof'
             update_post_meta($target_oid, '_ep_eft_customer_ref', $eft_ref);
             update_post_meta($target_oid, '_ep_eft_customer_note', $eft_note);
             update_post_meta($target_oid, '_ep_eft_submitted_at', current_time('mysql'));
-            update_post_meta($target_oid, '_ep_eft_status', 'proof_submitted');
+            update_post_meta($target_oid, '_ep_eft_status', EftStatus::PROOF_SUBMITTED);
             $ord_num_disp = get_post_meta($target_oid, '_ep_order_number', true) ?: ('EP-' . $target_oid);
             $eft_msg = "EFT reference \"{$eft_ref}\" submitted for booking {$ord_num_disp}. Admin will verify and issue your QR passes shortly.";
         }
@@ -334,7 +334,7 @@ get_header();
                     $venue      = get_post_meta( $ev_id, '_ep_event_venue', true ) ?: 'Independence Stadium, Windhoek';
                     $event_date = get_post_meta( $ev_id, '_ep_event_date', true ) ?: 'Upcoming 2026';
                     $event_time = get_post_meta( $ev_id, '_ep_event_time', true ) ?: '18:00 - 02:00 CAT';
-                    $status     = get_post_meta( $t_id, '_ep_ticket_status', true ) ?: 'valid';
+                    $status     = get_post_meta( $t_id, '_ep_ticket_status', true ) ?: TicketStatus::VALID;
                     $qr_svg     = function_exists('eventpass_get_qr_svg') ? eventpass_get_qr_svg($token, 130) : '';
 
                     $pass_data = [
@@ -381,10 +381,10 @@ get_header();
                                 </div>
                                 <div>
                                     <span style="font-size: 0.75rem; color: var(--ep-slate-600); display: block;">Status</span>
-                                    <?php if ( $status === 'valid' ) : ?>
-                                        <span style="color: var(--ep-success); font-weight: 700; font-size: 0.9rem;">● Valid Pass</span>
+                                    <?php if ( $status === TicketStatus::VALID ) : ?>
+                                        <span style="color: var(--ep-success); font-weight: 700; font-size: 0.9rem;">● <?php echo esc_html( TicketStatus::label($status) ); ?></span>
                                     <?php else : ?>
-                                        <span style="color: var(--ep-danger); font-weight: 700; font-size: 0.9rem;">● <?php echo esc_html( ucfirst($status) ); ?></span>
+                                        <span style="color: var(--ep-danger); font-weight: 700; font-size: 0.9rem;">● <?php echo esc_html( TicketStatus::label($status) ); ?></span>
                                     <?php endif; ?>
                                 </div>
                             </div>
@@ -428,9 +428,9 @@ get_header();
             <!-- Pending EFT Bookings & Proof Submission -->
             <?php
             $pending_eft_orders = array_filter($user_orders, function ($o) {
-                $st = get_post_meta($o->ID, '_ep_order_payment_status', true) ?: 'pending';
-                $pm = get_post_meta($o->ID, '_ep_order_payment_method', true) ?: 'eft';
-                return $st === 'pending' && ($pm === 'eft' || $pm === '');
+                $st = get_post_meta($o->ID, '_ep_order_payment_status', true) ?: OrderStatus::PENDING;
+                $pm = get_post_meta($o->ID, '_ep_order_payment_method', true) ?: PaymentMethod::EFT;
+                return $st === OrderStatus::PENDING && ($pm === PaymentMethod::EFT || $pm === '');
             });
             $eft_bank_cust = function_exists('eventpass_get_eft_bank_details') ? eventpass_get_eft_bank_details() : [
                 'bank_name' => 'Nedbank Namibia Limited', 'account_name' => 'VIVRI INVESTMENT CC',
@@ -525,32 +525,32 @@ get_header();
                                     $ord_title  = $ord_ev_id ? get_the_title($ord_ev_id) : 'Namibia Event Pass';
                                     $ord_date   = get_the_date('M j, Y H:i', $ord_id);
                                     $ord_total  = floatval(get_post_meta($ord_id, '_ep_order_total', true));
-                                    $ord_status = get_post_meta($ord_id, '_ep_order_payment_status', true) ?: 'pending';
-                                    $ord_method = get_post_meta($ord_id, '_ep_order_payment_method', true) ?: 'Finatic Gateway';
+                                    $ord_status = get_post_meta($ord_id, '_ep_order_payment_status', true) ?: OrderStatus::PENDING;
+                                    $ord_method = get_post_meta($ord_id, '_ep_order_payment_method', true) ?: PaymentMethod::FINATIC;
                                 ?>
                                     <tr style="border-bottom: 1px solid var(--ep-slate-100);">
                                         <td style="padding: 1rem 0.5rem;"><strong><code><?php echo esc_html($ord_num); ?></code></strong></td>
                                         <td style="padding: 1rem 0.5rem; color: var(--ep-navy); font-weight: 600;"><?php echo esc_html($ord_title); ?></td>
                                         <td style="padding: 1rem 0.5rem; color: var(--ep-slate-600);"><?php echo esc_html($ord_date); ?></td>
                                         <td style="padding: 1rem 0.5rem; font-weight: 800; color: var(--ep-navy);">N$ <?php echo number_format($ord_total, 2); ?></td>
-                                        <td style="padding: 1rem 0.5rem;"><small style="color: var(--ep-slate-600); font-weight: 600; text-transform: uppercase;"><?php echo esc_html($ord_method); ?></small></td>
+                                        <td style="padding: 1rem 0.5rem;"><small style="color: var(--ep-slate-600); font-weight: 600;"><?php echo esc_html(PaymentMethod::label($ord_method)); ?></small></td>
                                         <td style="padding: 1rem 0.5rem;">
-                                            <?php if ($ord_status === 'completed' || $ord_status === 'successful') : ?>
-                                                <span style="background: #ECFDF5; color: #065F46; padding: 3px 9px; border-radius: 999px; font-weight: 700; font-size: 11px;">✓ PAID / ISSUED</span>
-                                            <?php elseif ($ord_status === 'refunded') : ?>
-                                                <span style="background: #FEE2E2; color: #991B1B; padding: 3px 9px; border-radius: 999px; font-weight: 700; font-size: 11px;">✕ REFUNDED</span>
-                                            <?php elseif ($ord_status === 'partially_refunded') : 
+                                            <?php if (OrderStatus::isPaid($ord_status)) : ?>
+                                                <span style="background: #ECFDF5; color: #065F46; padding: 3px 9px; border-radius: 999px; font-weight: 700; font-size: 11px;">✓ <?php echo esc_html(strtoupper(OrderStatus::label($ord_status))); ?></span>
+                                            <?php elseif ($ord_status === OrderStatus::REFUNDED) : ?>
+                                                <span style="background: #FEE2E2; color: #991B1B; padding: 3px 9px; border-radius: 999px; font-weight: 700; font-size: 11px;">✕ <?php echo esc_html(strtoupper(OrderStatus::label($ord_status))); ?></span>
+                                            <?php elseif ($ord_status === OrderStatus::PARTIALLY_REFUNDED) : 
                                                 $ref_amt = floatval(get_post_meta($ord_id, '_ep_order_refunded_amount', true));
                                             ?>
                                                 <span style="background: #EEF2FF; color: #4338CA; padding: 3px 9px; border-radius: 999px; font-weight: 700; font-size: 11px;" title="Refunded: N$ <?php echo number_format($ref_amt, 2); ?>">
-                                                    ↩ PARTIALLY REFUNDED (-N$ <?php echo number_format($ref_amt, 2); ?>)
+                                                    ↩ <?php echo esc_html(strtoupper(OrderStatus::label($ord_status))); ?> (-N$ <?php echo number_format($ref_amt, 2); ?>)
                                                 </span>
-                                            <?php elseif ($ord_status === 'cancelled') : ?>
-                                                <span style="background: #F1F5F9; color: #475569; padding: 3px 9px; border-radius: 999px; font-weight: 700; font-size: 11px;">⊘ CANCELLED</span>
-                                            <?php elseif ($ord_status === 'failed' || $ord_status === 'declined') : ?>
-                                                <span style="background: #FEF2F2; color: #DC2626; padding: 3px 9px; border-radius: 999px; font-weight: 700; font-size: 11px;">✕ DECLINED / FAILED</span>
+                                            <?php elseif ($ord_status === OrderStatus::CANCELLED) : ?>
+                                                <span style="background: #F1F5F9; color: #475569; padding: 3px 9px; border-radius: 999px; font-weight: 700; font-size: 11px;">⊘ <?php echo esc_html(strtoupper(OrderStatus::label($ord_status))); ?></span>
+                                            <?php elseif ($ord_status === OrderStatus::FAILED || $ord_status === OrderStatus::DECLINED) : ?>
+                                                <span style="background: #FEF2F2; color: #DC2626; padding: 3px 9px; border-radius: 999px; font-weight: 700; font-size: 11px;">✕ <?php echo esc_html(strtoupper(OrderStatus::label($ord_status))); ?></span>
                                             <?php else : ?>
-                                                <span style="background: #FFFBEB; color: #92400E; padding: 3px 9px; border-radius: 999px; font-weight: 700; font-size: 11px;">⏳ PENDING VERIFICATION</span>
+                                                <span style="background: #FFFBEB; color: #92400E; padding: 3px 9px; border-radius: 999px; font-weight: 700; font-size: 11px;">⏳ <?php echo esc_html(strtoupper(OrderStatus::label($ord_status))); ?></span>
                                             <?php endif; ?>
                                         </td>
                                     </tr>

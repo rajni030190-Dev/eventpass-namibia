@@ -33,13 +33,13 @@ function eventpass_user_can_access_scanner($user = null) {
         || user_can($user, 'edit_ep_events');
     $org_status = get_user_meta($user->ID, '_ep_organiser_status', true);
 
-    if ($is_organiser && !in_array($org_status, ['pending', 'rejected', 'suspended'], true)) {
+    if ($is_organiser && !in_array($org_status, OrganiserStatus::blockedStatuses(), true)) {
         return true;
     }
 
     $is_gate_staff = in_array('event_gate_staff', $roles, true) || user_can($user, 'scan_event_tickets');
     $staff_status  = get_user_meta($user->ID, '_ep_staff_status', true);
-    if ($is_gate_staff && !in_array($staff_status, ['suspended', 'revoked', 'inactive'], true)) {
+    if ($is_gate_staff && !in_array($staff_status, StaffStatus::blockedStatuses(), true)) {
         return true;
     }
 
@@ -90,8 +90,8 @@ function eventpass_user_can_scan_event($event_id, $user = null) {
     $is_gate_staff = in_array('event_gate_staff', $roles, true) || user_can($user, 'scan_event_tickets');
     $staff_status  = get_user_meta($user->ID, '_ep_staff_status', true);
 
-    $active_org   = $is_organiser && !in_array($org_status, ['pending', 'rejected', 'suspended'], true);
-    $active_staff = $is_gate_staff && !in_array($staff_status, ['suspended', 'revoked', 'inactive'], true);
+    $active_org   = $is_organiser && !in_array($org_status, OrganiserStatus::blockedStatuses(), true);
+    $active_staff = $is_gate_staff && !in_array($staff_status, StaffStatus::blockedStatuses(), true);
 
     if (!$active_org && !$active_staff) {
         return new WP_Error('rest_forbidden', __('Approved Organiser, Gate Staff, or Admin permissions required.', 'eventpass-core'), ['status' => 403]);
@@ -207,20 +207,21 @@ function eventpass_rest_handle_event_attendees(WP_REST_Request $request) {
         $email      = get_post_meta($t->ID, '_ep_ticket_email', true);
         $phone      = get_post_meta($t->ID, '_ep_ticket_phone', true);
         $tier       = get_post_meta($t->ID, '_ep_ticket_tier', true) ?: get_post_meta($t->ID, '_ep_tier', true) ?: 'General';
-        $status     = get_post_meta($t->ID, '_ep_ticket_status', true) ?: get_post_meta($t->ID, '_ep_status', true) ?: 'valid';
+        $status     = get_post_meta($t->ID, '_ep_ticket_status', true) ?: get_post_meta($t->ID, '_ep_status', true) ?: TicketStatus::VALID;
         $scanned_at = get_post_meta($t->ID, '_ep_ticket_scanned_at', true) ?: get_post_meta($t->ID, '_ep_scanned_at', true);
         $scanned_by = intval(get_post_meta($t->ID, '_ep_ticket_scanned_by', true));
         $order_id   = get_post_meta($t->ID, '_ep_ticket_order_id', true) ?: get_post_meta($t->ID, '_ep_order_id', true);
 
         $attendees[] = [
-            'ticket_id'  => $t->ID,
-            'token'      => $token,
-            'holder'     => $holder,
-            'email'      => $email,
-            'phone'      => $phone,
-            'tier'       => $tier,
-            'status'     => $status,
-            'scanned_at' => $scanned_at,
+            'ticket_id'    => $t->ID,
+            'token'        => $token,
+            'holder'       => $holder,
+            'email'        => $email,
+            'phone'        => $phone,
+            'tier'         => $tier,
+            'status'       => $status,
+            'status_label' => TicketStatus::label($status),
+            'scanned_at'   => $scanned_at,
             'scanned_by' => $scanned_by,
             'order_id'   => $order_id,
             'issued_at'  => get_the_date('Y-m-d H:i', $t->ID)
@@ -253,7 +254,7 @@ function eventpass_validate_ticket_scan($code, $event_id = 0) {
     if (!$code) {
         return [
             'status'   => 'error',
-            'result'   => 'invalid',
+            'result'   => TicketStatus::INVALID,
             'title'    => 'EMPTY CODE',
             'message'  => 'Missing ticket reference code.',
             'severity' => 'danger'
@@ -274,7 +275,7 @@ function eventpass_validate_ticket_scan($code, $event_id = 0) {
 
     if ($ticket_id <= 0) {
         return [
-            'result'   => 'invalid',
+            'result'   => TicketStatus::INVALID,
             'title'    => 'INVALID TICKET',
             'message'  => sprintf('Code %s was not found in EventPass database.', esc_html($code)),
             'severity' => 'danger'
@@ -286,7 +287,7 @@ function eventpass_validate_ticket_scan($code, $event_id = 0) {
     $auth_check = eventpass_user_can_scan_event($ticket_event_id);
     if (is_wp_error($auth_check) || $auth_check !== true) {
         return [
-            'result'   => 'forbidden',
+            'result'   => TicketStatus::FORBIDDEN,
             'title'    => 'UNAUTHORIZED EVENT ACCESS',
             'message'  => 'You are not authorized to scan tickets for this event.',
             'severity' => 'danger'
@@ -296,7 +297,7 @@ function eventpass_validate_ticket_scan($code, $event_id = 0) {
     if ($event_id > 0 && $ticket_event_id > 0 && $ticket_event_id !== $event_id) {
         $actual_event_title = get_the_title($ticket_event_id) ?: "Event #{$ticket_event_id}";
         return [
-            'result'   => 'wrong_event',
+            'result'   => TicketStatus::WRONG_EVENT,
             'title'    => 'WRONG EVENT ACCESS',
             'message'  => sprintf('This pass is registered for "%s", not the selected gate event.', esc_html($actual_event_title)),
             'severity' => 'warning'
@@ -341,15 +342,15 @@ function eventpass_validate_ticket_scan($code, $event_id = 0) {
 
         $status = !empty($meta_map['_ep_ticket_status'])
             ? $meta_map['_ep_ticket_status']
-            : (!empty($meta_map['_ep_status']) ? $meta_map['_ep_status'] : 'valid');
+            : (!empty($meta_map['_ep_status']) ? $meta_map['_ep_status'] : TicketStatus::VALID);
 
-        if ($status === 'already_used') {
+        if (TicketStatus::isCheckedIn($status)) {
             $scanned_at = $meta_map['_ep_ticket_scanned_at'] ?? ($meta_map['_ep_scanned_at'] ?? '');
             $wpdb->query('ROLLBACK');
             $in_tx = false;
             return [
-                'result'     => 'already_used',
-                'title'      => 'ALREADY USED (DUPLICATE)',
+                'result'     => TicketStatus::ALREADY_USED,
+                'title'      => strtoupper(TicketStatus::label(TicketStatus::ALREADY_USED)) . ' (DUPLICATE)',
                 'holder'     => $holder,
                 'tier'       => $tier,
                 'message'    => sprintf('Ticket for %s (%s) was already checked in at %s. DENY ENTRY.', $holder, $tier, $scanned_at ?: 'earlier today'),
@@ -358,11 +359,11 @@ function eventpass_validate_ticket_scan($code, $event_id = 0) {
             ];
         }
 
-        if ($status === 'cancelled' || $status === 'refunded') {
+        if (TicketStatus::isVoided($status)) {
             $wpdb->query('ROLLBACK');
             $in_tx = false;
             return [
-                'result'   => 'cancelled',
+                'result'   => TicketStatus::CANCELLED,
                 'title'    => 'TICKET CANCELLED / REFUNDED',
                 'holder'   => $holder,
                 'tier'     => $tier,
@@ -371,7 +372,7 @@ function eventpass_validate_ticket_scan($code, $event_id = 0) {
             ];
         }
 
-        if ($status === 'valid') {
+        if ($status === TicketStatus::VALID) {
             $time_str   = current_time('mysql');
             $scanner_id = get_current_user_id();
 
@@ -388,8 +389,8 @@ function eventpass_validate_ticket_scan($code, $event_id = 0) {
                 }
             };
 
-            $upsert_meta('_ep_ticket_status', 'already_used');
-            $upsert_meta('_ep_status', 'already_used');
+            $upsert_meta('_ep_ticket_status', TicketStatus::ALREADY_USED);
+            $upsert_meta('_ep_status', TicketStatus::ALREADY_USED);
             $upsert_meta('_ep_ticket_scanned_at', $time_str);
             $upsert_meta('_ep_scanned_at', $time_str);
             $upsert_meta('_ep_ticket_scanned_by', (string) $scanner_id);
@@ -399,7 +400,7 @@ function eventpass_validate_ticket_scan($code, $event_id = 0) {
             wp_cache_delete($ticket_id, 'post_meta');
 
             return [
-                'result'      => 'valid',
+                'result'      => TicketStatus::VALID,
                 'title'       => 'ENTRY APPROVED',
                 'holder'      => $holder,
                 'tier'        => $tier,
@@ -474,10 +475,10 @@ function eventpass_get_gate_attendance_stats($event_id = 0) {
     foreach ($rows as $row) {
         $cnt = intval($row['cnt']);
         $st  = $row['ticket_status'];
-        if ($st !== 'cancelled' && $st !== 'refunded') {
+        if (!TicketStatus::isVoided($st)) {
             $total_sold += $cnt;
         }
-        if ($st === 'already_used') {
+        if (TicketStatus::isCheckedIn($st)) {
             $checked_in += $cnt;
         }
     }

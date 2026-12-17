@@ -200,7 +200,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_checkout_action'])
             }
 
             // Interim EFT Policy: Force EFT while Card Payment gateway onboarding is finalized
-            $payment_method = 'eft';
+            $payment_method = PaymentMethod::EFT;
 
             // Create Order and reserve inventory
             $order_id = eventpass_create_order([
@@ -217,7 +217,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_checkout_action'])
                 $checkout_error = $order_id->get_error_message();
             } else {
                 // Zero tickets issued on checkout submit: order stays pending until Admin verifies EFT against bank account
-                update_post_meta($order_id, '_ep_eft_status', 'awaiting_payment');
+                update_post_meta($order_id, '_ep_eft_status', EftStatus::AWAITING_PAYMENT);
                 if (class_exists('EventPass_Notification_Engine')) {
                     EventPass_Notification_Engine::notify_eft_booking_instructions($order_id);
                 }

@@ -473,9 +473,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_admin_nonce'])) {
             $order_id      = intval($_POST['order_id'] ?? 0);
             $admin_eft_ref = sanitize_text_field(trim($_POST['admin_eft_ref'] ?? ''));
             if ($order_id > 0 && get_post_type($order_id) === 'ep_order') {
-                $cur_status = get_post_meta($order_id, '_ep_order_payment_status', true) ?: 'pending';
-                if ($cur_status !== 'pending') {
-                    $action_msg  = 'Order is already processed (status: ' . esc_html($cur_status) . ').';
+                $cur_status = get_post_meta($order_id, '_ep_order_payment_status', true) ?: OrderStatus::PENDING;
+                if ($cur_status !== OrderStatus::PENDING) {
+                    $action_msg  = 'Order is already processed (status: ' . esc_html(OrderStatus::label($cur_status)) . ').';
                     $action_type = 'warning';
                 } else {
                     if (!empty($admin_eft_ref)) {
@@ -483,9 +483,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_admin_nonce'])) {
                     }
                     update_post_meta($order_id, '_ep_eft_verified_by', get_current_user_id());
                     update_post_meta($order_id, '_ep_eft_verified_at', current_time('mysql'));
-                    update_post_meta($order_id, '_ep_eft_status', 'verified');
+                    update_post_meta($order_id, '_ep_eft_status', EftStatus::VERIFIED);
 
-                    $res = eventpass_complete_order($order_id, 'eft', ['admin_eft_ref' => $admin_eft_ref]);
+                    $res = eventpass_complete_order($order_id, PaymentMethod::EFT, ['admin_eft_ref' => $admin_eft_ref]);
                     if (is_wp_error($res)) {
                         $action_msg  = 'Failed to complete EFT order: ' . $res->get_error_message();
                         $action_type = 'error';
@@ -503,14 +503,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_admin_nonce'])) {
         elseif ($admin_action === 'cancel_eft_payment') {
             $order_id = intval($_POST['order_id'] ?? 0);
             if ($order_id > 0 && get_post_type($order_id) === 'ep_order') {
-                $cur_status = get_post_meta($order_id, '_ep_order_payment_status', true) ?: 'pending';
-                if ($cur_status !== 'pending') {
+                $cur_status = get_post_meta($order_id, '_ep_order_payment_status', true) ?: OrderStatus::PENDING;
+                if ($cur_status !== OrderStatus::PENDING) {
                     $action_msg  = 'Only pending bookings can be cancelled.';
                     $action_type = 'warning';
                 } else {
                     $ord_num = get_post_meta($order_id, '_ep_order_number', true) ?: ('EP-' . $order_id);
                     if (function_exists('eventpass_cancel_order') && eventpass_cancel_order($order_id)) {
-                        update_post_meta($order_id, '_ep_eft_status', 'cancelled');
+                        update_post_meta($order_id, '_ep_eft_status', EftStatus::CANCELLED);
                         $action_msg  = sprintf('Pending EFT booking %s cancelled and reserved tickets released back to inventory.', $ord_num);
                         $action_type = 'warning';
                     } else {
@@ -560,7 +560,7 @@ $pending_eft_orders = get_posts([
     'meta_query'     => [
         [
             'key'   => '_ep_order_payment_status',
-            'value' => 'pending',
+            'value' => OrderStatus::PENDING,
         ],
     ],
 ]);

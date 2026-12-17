@@ -248,7 +248,7 @@ function eventpass_create_order($args) {
     update_post_meta($order_id, '_ep_order_vat', $vat_amount);
     update_post_meta($order_id, '_ep_order_total', $total_amount);
     update_post_meta($order_id, '_ep_order_payment_method', $payment_method);
-    update_post_meta($order_id, '_ep_order_payment_status', 'pending');
+    update_post_meta($order_id, '_ep_order_payment_status', OrderStatus::PENDING);
     update_post_meta($order_id, '_ep_order_commission_rate', $comm_rate);
     update_post_meta($order_id, '_ep_order_commission_amount', $comm_amount);
     update_post_meta($order_id, '_ep_order_net_payout', $net_payout);
@@ -273,7 +273,7 @@ function eventpass_complete_order($order_id, $payment_method = 'finatic', $gatew
     }
 
     $current_status = get_post_meta($order_id, '_ep_order_payment_status', true);
-    if ($current_status === 'completed' || $current_status === 'successful') {
+    if (OrderStatus::isPaid($current_status)) {
         return [
             'order_id'     => $order_id,
             'order_number' => get_post_meta($order_id, '_ep_order_number', true),
@@ -298,7 +298,7 @@ function eventpass_complete_order($order_id, $payment_method = 'finatic', $gatew
         'ID'          => $order_id,
         'post_status' => 'publish',
     ]);
-    update_post_meta($order_id, '_ep_order_payment_status', 'completed');
+    update_post_meta($order_id, '_ep_order_payment_status', OrderStatus::COMPLETED);
     update_post_meta($order_id, '_ep_order_payment_method', $payment_method);
     update_post_meta($order_id, '_ep_order_txn_id', $txn_id);
     update_post_meta($order_id, '_ep_order_paid_at', current_time('mysql'));
@@ -352,8 +352,8 @@ function eventpass_complete_order($order_id, $payment_method = 'finatic', $gatew
                     update_post_meta($ticket_post_id, '_ep_ticket_email', $customer_email);
                     update_post_meta($ticket_post_id, '_ep_ticket_phone', $customer_phone);
                     update_post_meta($ticket_post_id, '_ep_ticket_token', $token);
-                    update_post_meta($ticket_post_id, '_ep_ticket_status', 'valid');
-                    update_post_meta($ticket_post_id, '_ep_status', 'valid');
+                    update_post_meta($ticket_post_id, '_ep_ticket_status', TicketStatus::VALID);
+                    update_post_meta($ticket_post_id, '_ep_status', TicketStatus::VALID);
                     update_post_meta($ticket_post_id, '_ep_ticket_issued_at', current_time('mysql'));
 
                     $issued_tickets[] = [
@@ -379,7 +379,7 @@ function eventpass_complete_order($order_id, $payment_method = 'finatic', $gatew
         'txn_id'       => $txn_id,
         'total'        => get_post_meta($order_id, '_ep_order_total', true),
         'tickets'      => $issued_tickets,
-        'status'       => 'completed'
+        'status'       => OrderStatus::COMPLETED
     ];
 }
 
@@ -410,7 +410,7 @@ function eventpass_cancel_order($order_id) {
         'ID'          => $order_id,
         'post_status' => 'draft',
     ]);
-    update_post_meta($order_id, '_ep_order_payment_status', 'cancelled');
+    update_post_meta($order_id, '_ep_order_payment_status', OrderStatus::CANCELLED);
 
     return true;
 }

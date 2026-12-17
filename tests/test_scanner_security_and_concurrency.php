@@ -242,7 +242,8 @@ try {
     $has_res_ok  = strpos($scanner_tpl, 'if (!res.ok)') !== false;
     $has_catch   = strpos($scanner_tpl, '.catch(err =>') !== false;
     $no_flash    = strpos($scanner_tpl, 'toggleCameraFlash') === false;
-    $has_void_ui = strpos($scanner_tpl, "item.status === 'cancelled' || item.status === 'refunded'") !== false;
+    $has_void_ui = (strpos($scanner_tpl, 'EP_TICKET_STATUS.CANCELLED') !== false && strpos($scanner_tpl, 'EP_TICKET_STATUS.REFUNDED') !== false)
+                || strpos($scanner_tpl, "item.status === 'cancelled' || item.status === 'refunded'") !== false;
     record_test('T15', 'Network failure handling & JS fixes (static verification)',
         ($has_res_ok && $has_catch && $no_flash && $has_void_ui) ? 'PASS' : 'FAIL',
         'res.ok check, catch handler, removed dead toggleCameraFlash, voided roster badge verified');

@@ -236,6 +236,17 @@ const REST_SCAN_URL      = '<?php echo esc_url(rest_url('eventpass/v1/scan')); ?
 const REST_STATS_URL     = '<?php echo esc_url(rest_url('eventpass/v1/gate-stats')); ?>';
 const REST_ATTENDEES_URL = '<?php echo esc_url(rest_url('eventpass/v1/event-attendees')); ?>';
 const EP_SCANNER_NONCE = '<?php echo esc_js(wp_create_nonce('wp_rest')); ?>';
+const EP_TICKET_STATUS = <?php echo wp_json_encode([
+    'VALID'        => TicketStatus::VALID,
+    'ALREADY_USED' => TicketStatus::ALREADY_USED,
+    'USED'         => TicketStatus::USED,
+    'SCANNED'      => TicketStatus::SCANNED,
+    'CANCELLED'    => TicketStatus::CANCELLED,
+    'REFUNDED'     => TicketStatus::REFUNDED,
+    'WRONG_EVENT'  => TicketStatus::WRONG_EVENT,
+    'FORBIDDEN'    => TicketStatus::FORBIDDEN,
+]); ?>;
+const EP_TICKET_STATUS_LABELS = <?php echo wp_json_encode(TicketStatus::allLabels()); ?>;
 
 let html5QrCodeScanner = null;
 let isScannerActive = false;
@@ -294,15 +305,15 @@ function renderRoster(list) {
     }
 
     tbody.innerHTML = list.map(item => {
-        const isVoided    = (item.status === 'cancelled' || item.status === 'refunded');
-        const isCheckedIn = !isVoided && (item.status === 'already_used' || item.status === 'used' || item.status === 'scanned' || Boolean(item.scanned_at));
+        const isVoided    = (item.status === EP_TICKET_STATUS.CANCELLED || item.status === EP_TICKET_STATUS.REFUNDED);
+        const isCheckedIn = !isVoided && (item.status === EP_TICKET_STATUS.ALREADY_USED || item.status === EP_TICKET_STATUS.USED || item.status === EP_TICKET_STATUS.SCANNED || Boolean(item.scanned_at));
+        const friendlyLabel = item.status_label || EP_TICKET_STATUS_LABELS[item.status] || 'Valid Pass';
 
-        let statusBadge = `<span style="background: rgba(56, 189, 248, 0.2); color: var(--ep-cyan); padding: 2px 8px; border-radius: 4px; font-weight: 700; font-size: 0.75rem;">Valid</span>`;
+        let statusBadge = `<span style="background: rgba(56, 189, 248, 0.2); color: var(--ep-cyan); padding: 2px 8px; border-radius: 4px; font-weight: 700; font-size: 0.75rem;">${escapeHtml(friendlyLabel)}</span>`;
         let actionBtn   = `<button type="button" onclick="manualCheckIn('${escapeHtml(item.token)}')" class="ep-btn ep-btn-sm" style="padding: 0.25rem 0.65rem; font-size: 0.75rem; background: var(--ep-teal); color: var(--ep-navy-deep); font-weight: 700; border-radius: 4px; border: none; cursor: pointer;">Check In</button>`;
 
         if (isVoided) {
-            const voidLabel = item.status === 'refunded' ? 'Refunded' : 'Cancelled';
-            statusBadge = `<span style="background: rgba(239, 68, 68, 0.2); color: #FCA5A5; padding: 2px 8px; border-radius: 4px; font-weight: 700; font-size: 0.75rem;">${voidLabel}</span>`;
+            statusBadge = `<span style="background: rgba(239, 68, 68, 0.2); color: #FCA5A5; padding: 2px 8px; border-radius: 4px; font-weight: 700; font-size: 0.75rem;">${escapeHtml(friendlyLabel)}</span>`;
             actionBtn   = `<span style="font-size: 0.75rem; color: #94A3B8;">✕ Voided</span>`;
         } else if (isCheckedIn) {
             statusBadge = `<span style="background: rgba(16, 185, 129, 0.2); color: #10B981; padding: 2px 8px; border-radius: 4px; font-weight: 700; font-size: 0.75rem;">Checked In</span>`;
@@ -626,7 +637,7 @@ function verifyTicketCode(code) {
             });
             refreshGateStats();
             loadAttendeeRoster();
-        } else if (data.result === 'already_used') {
+        } else if (data.result === EP_TICKET_STATUS.ALREADY_USED) {
             renderScanResultScreen({
                 bg: '#FFFBEB',
                 border: '#F59E0B',
@@ -646,7 +657,7 @@ function verifyTicketCode(code) {
                     <div style="display:flex; justify-content:space-between; color:#B91C1C;"><span>First Scanned:</span><strong>${escapeHtml(data.scanned_at || 'Earlier')}</strong></div>
                 `
             });
-        } else if (data.result === 'wrong_event') {
+        } else if (data.result === EP_TICKET_STATUS.WRONG_EVENT) {
             renderScanResultScreen({
                 bg: '#FFFBEB',
                 border: '#F59E0B',
