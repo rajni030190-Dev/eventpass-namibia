@@ -59,8 +59,9 @@ if ($event_post && $event_post->post_type === 'ep_event') {
     $time_meta   = get_post_meta($event_id, '_ep_event_time', true) ?: 'Gates open 2 hours prior to show';
     $venue_meta  = get_post_meta($event_id, '_ep_event_venue', true) ?: 'Independence Stadium';
     $town_meta   = get_post_meta($event_id, '_ep_event_town', true) ?: 'Windhoek';
+    $town_disp   = function_exists('eventpass_get_town_display_name') ? eventpass_get_town_display_name($town_meta, $event_id) : ucwords(str_replace('-', ' ', $town_meta));
     $street_addr = get_post_meta($event_id, '_ep_event_address', true);
-    $address     = ($street_addr ? ($street_addr . ', ') : '') . $venue_meta . ', ' . ucwords(str_replace('-', ' ', $town_meta)) . ', Namibia';
+    $address     = ($street_addr ? ($street_addr . ', ') : '') . $venue_meta . ', ' . $town_disp . ', Namibia';
 
     $org_name    = get_post_meta($event_id, '_ep_event_organizer_name', true) ?: (get_post_meta($event_id, '_ep_event_organiser', true) ?: get_the_author_meta('display_name', $event_post->post_author));
     $org_contact = get_post_meta($event_id, '_ep_event_organizer_email', true) ?: (get_post_meta($event_id, '_ep_event_contact', true) ?: 'events@eventpass.com.na');

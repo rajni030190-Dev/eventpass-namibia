@@ -159,28 +159,27 @@ function eventpass_is_non_ticketed_event($event_id) {
 }
 
 /**
- * Helper: Canonical list of Namibian towns and regions
+ * Helper: Dynamic list of approved Namibian towns and regions
  */
 function eventpass_get_namibian_towns() {
-    return [
-        'windhoek'      => 'Windhoek (Khomas)',
-        'swakopmund'    => 'Swakopmund (Erongo)',
-        'walvis-bay'    => 'Walvis Bay (Erongo)',
-        'oshakati'      => 'Oshakati (Oshana)',
-        'rundu'         => 'Rundu (Kavango East)',
-        'katima-mulilo' => 'Katima Mulilo (Zambezi)',
-        'otjiwarongo'   => 'Otjiwarongo (Otjozondjupa)',
-        'keetmanshoop'  => 'Keetmanshoop (Karas)',
-        'luderitz'      => 'Lüderitz (Karas)',
-        'gobabis'       => 'Gobabis (Omaheke)',
-        'ongwediva'     => 'Ongwediva (Oshana)',
-        'tsumeb'        => 'Tsumeb (Oshikoto)',
-        'okahandja'     => 'Okahandja (Otjozondjupa)',
-        'rehoboth'      => 'Rehoboth (Hardap)',
-        'mariental'     => 'Mariental (Hardap)',
-        'outapi'        => 'Outapi (Omusati)',
-        'opuwo'         => 'Opuwo (Kunene)',
-    ];
+    if (function_exists('eventpass_get_towns') && taxonomy_exists('ep_event_town')) {
+        $towns = eventpass_get_towns(['status' => TownStatus::APPROVED]);
+        if (!empty($towns)) {
+            $map = [];
+            foreach ($towns as $t) {
+                $map[$t->slug] = $t->display_name;
+            }
+            return $map;
+        }
+    }
+
+    $fallback = [];
+    if (function_exists('eventpass_get_default_namibian_towns')) {
+        foreach (eventpass_get_default_namibian_towns() as $slug => $info) {
+            $fallback[$slug] = $info['region'] !== '' ? "{$info['name']} ({$info['region']})" : $info['name'];
+        }
+    }
+    return $fallback;
 }
 
 /**

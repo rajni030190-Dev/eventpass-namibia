@@ -23,6 +23,7 @@ define('EVENTPASS_CORE_URL', plugin_dir_url(__FILE__));
  * Autoload core modules
  */
 require_once EVENTPASS_CORE_PATH . 'includes/constants.php';
+require_once EVENTPASS_CORE_PATH . 'includes/towns.php';
 require_once EVENTPASS_CORE_PATH . 'includes/cpt-events.php';
 require_once EVENTPASS_CORE_PATH . 'includes/cpt-tickets.php';
 require_once EVENTPASS_CORE_PATH . 'includes/cpt-orders.php';

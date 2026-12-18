@@ -344,7 +344,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_create_event_nonce
 
                 wp_set_object_terms($new_event_id, $category, 'ep_event_category');
                 update_post_meta($new_event_id, '_ep_event_venue', $venue);
-                update_post_meta($new_event_id, '_ep_event_town', $town);
+                $town_to_assign = $town;
+                if ($town === '__add_new_town__' && !empty($_POST['new_town_name']) && function_exists('eventpass_create_or_submit_town')) {
+                    $t_res = eventpass_create_or_submit_town(
+                        sanitize_text_field($_POST['new_town_name']),
+                        sanitize_text_field($_POST['new_town_region'] ?? ''),
+                        $user_id,
+                        false
+                    );
+                    if (!is_wp_error($t_res)) {
+                        $town_to_assign = $t_res['slug'];
+                    } elseif ($t_res->get_error_code() === 'duplicate_town') {
+                        $ed = $t_res->get_error_data();
+                        if (!empty($ed['existing_term_id'])) {
+                            $ex_t = get_term(intval($ed['existing_term_id']), 'ep_event_town');
+                            if ($ex_t instanceof WP_Term) $town_to_assign = $ex_t->slug;
+                        }
+                    }
+                }
+                if (function_exists('eventpass_assign_event_town')) {
+                    eventpass_assign_event_town($new_event_id, $town_to_assign);
+                } else {
+                    update_post_meta($new_event_id, '_ep_event_town', $town_to_assign);
+                }
                 update_post_meta($new_event_id, '_ep_event_date', $date);
                 update_post_meta($new_event_id, '_ep_event_time', $time);
                 update_post_meta($new_event_id, '_ep_event_image', $image);
@@ -480,7 +502,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_edit_event_nonce']
 
             wp_set_object_terms($edit_event_id, $category, 'ep_event_category');
             update_post_meta($edit_event_id, '_ep_event_venue', $venue);
-            update_post_meta($edit_event_id, '_ep_event_town', $town);
+            $town_to_assign = $town;
+            if ($town === '__add_new_town__' && !empty($_POST['edit_new_town_name']) && function_exists('eventpass_create_or_submit_town')) {
+                $t_res = eventpass_create_or_submit_town(
+                    sanitize_text_field($_POST['edit_new_town_name']),
+                    sanitize_text_field($_POST['edit_new_town_region'] ?? ''),
+                    $user_id,
+                    false
+                );
+                if (!is_wp_error($t_res)) {
+                    $town_to_assign = $t_res['slug'];
+                } elseif ($t_res->get_error_code() === 'duplicate_town') {
+                    $ed = $t_res->get_error_data();
+                    if (!empty($ed['existing_term_id'])) {
+                        $ex_t = get_term(intval($ed['existing_term_id']), 'ep_event_town');
+                        if ($ex_t instanceof WP_Term) $town_to_assign = $ex_t->slug;
+                    }
+                }
+            }
+            if (function_exists('eventpass_assign_event_town')) {
+                eventpass_assign_event_town($edit_event_id, $town_to_assign);
+            } else {
+                update_post_meta($edit_event_id, '_ep_event_town', $town_to_assign);
+            }
             update_post_meta($edit_event_id, '_ep_event_date', $date);
             update_post_meta($edit_event_id, '_ep_event_time', $time);
             update_post_meta($edit_event_id, '_ep_event_poster', $edit_poster);
@@ -810,7 +854,7 @@ get_header();
                                 </td>
                                 <td style="padding: 1rem 0.75rem; color: var(--ep-slate-600);">
                                     <strong><?php echo esc_html($ev_date); ?></strong>
-                                    <span style="display: block; font-size: 0.8rem; color: var(--ep-teal-dark);"><?php echo esc_html(ucfirst($ev_town)); ?></span>
+                                    <span style="display: block; font-size: 0.8rem; color: var(--ep-teal-dark);"><?php echo esc_html(function_exists('eventpass_get_town_display_name') ? eventpass_get_town_display_name($ev_town, $ev_id) : ucfirst($ev_town)); ?></span>
                                 </td>
                                 <td style="padding: 1rem 0.75rem;">
                                     <?php if ($ev_status === 'publish') : ?>
@@ -1143,15 +1187,28 @@ get_header();
                     </div>
 
                     <div>
-                        <label style="display: block; font-size: 0.85rem; font-weight: 700; color: var(--ep-navy); margin-bottom: 0.4rem;">Town / Region *</label>
-                        <select name="event_town" required style="width: 100%; padding: 0.8rem 1rem; border: 1px solid var(--ep-slate-200); border-radius: 10px; font-size: 0.95rem; background: #fff;">
-                            <option value="windhoek">Windhoek, Khomas</option>
-                            <option value="swakopmund">Swakopmund, Erongo</option>
-                            <option value="walvis-bay">Walvis Bay, Erongo</option>
-                            <option value="oshakati">Oshakati, Oshana</option>
-                            <option value="rundu">Rundu, Kavango East</option>
-                            <option value="katima-mulilo">Katima Mulilo, Zambezi</option>
+                        <?php $org_towns = function_exists('eventpass_get_namibian_towns') ? eventpass_get_namibian_towns() : ['windhoek' => 'Windhoek (Khomas)']; ?>
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.4rem;">
+                            <label style="font-size: 0.85rem; font-weight: 700; color: var(--ep-navy); margin: 0;">Town / Region *</label>
+                            <button type="button" onclick="const s=document.getElementById('create_event_town'); if(s){s.value='__add_new_town__'; toggleOrgNewTownBox('create','__add_new_town__');}" style="background: none; border: none; color: var(--ep-teal-dark); font-size: 0.78rem; font-weight: 800; cursor: pointer; padding: 0; text-decoration: underline;">+ Add New Town</button>
+                        </div>
+                        <select name="event_town" id="create_event_town" required onchange="toggleOrgNewTownBox('create', this.value)" style="width: 100%; padding: 0.8rem 1rem; border: 1px solid var(--ep-slate-200); border-radius: 10px; font-size: 0.95rem; background: #fff;">
+                            <?php foreach ($org_towns as $t_slug => $t_label) : ?>
+                                <option value="<?php echo esc_attr($t_slug); ?>"><?php echo esc_html($t_label); ?></option>
+                            <?php endforeach; ?>
+                            <option value="__add_new_town__">+ Add New Town (Request Approval)</option>
                         </select>
+                        <div id="createNewTownBox" style="display: none; margin-top: 0.65rem; padding: 0.85rem; background: #FFFBEB; border: 1px solid #FDE68A; border-radius: 10px;">
+                            <div style="font-size: 0.78rem; font-weight: 800; color: #92400E; margin-bottom: 0.5rem;">Request Missing Town (Pending Admin Approval)</div>
+                            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; margin-bottom: 0.5rem;">
+                                <input type="text" name="new_town_name" id="create_new_town_name" placeholder="Town Name (e.g. Ondangwa)" style="padding: 0.5rem 0.7rem; border: 1px solid #CBD5E1; border-radius: 6px; font-size: 0.85rem;">
+                                <input type="text" name="new_town_region" id="create_new_town_region" placeholder="Region (e.g. Oshana)" style="padding: 0.5rem 0.7rem; border: 1px solid #CBD5E1; border-radius: 6px; font-size: 0.85rem;">
+                            </div>
+                            <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+                                <button type="button" onclick="submitOrgTownRequest('create')" class="ep-btn ep-btn-secondary ep-btn-sm" style="font-size: 0.78rem;">Submit Town Request</button>
+                                <span id="createNewTownMsg" style="font-size: 0.78rem; font-weight: 600;"></span>
+                            </div>
+                        </div>
                     </div>
                 </div>
 
@@ -1350,15 +1407,27 @@ get_header();
                     </div>
 
                     <div>
-                        <label style="display: block; font-size: 0.85rem; font-weight: 700; color: var(--ep-navy); margin-bottom: 0.4rem;">Town / Region *</label>
-                        <select name="edit_event_town" id="edit_event_town" required style="width: 100%; padding: 0.8rem 1rem; border: 1px solid var(--ep-slate-200); border-radius: 10px; font-size: 0.95rem; background: #fff;">
-                            <option value="windhoek">Windhoek, Khomas</option>
-                            <option value="swakopmund">Swakopmund, Erongo</option>
-                            <option value="walvis-bay">Walvis Bay, Erongo</option>
-                            <option value="oshakati">Oshakati, Oshana</option>
-                            <option value="rundu">Rundu, Kavango East</option>
-                            <option value="katima-mulilo">Katima Mulilo, Zambezi</option>
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.4rem;">
+                            <label style="font-size: 0.85rem; font-weight: 700; color: var(--ep-navy); margin: 0;">Town / Region *</label>
+                            <button type="button" onclick="const s=document.getElementById('edit_event_town'); if(s){s.value='__add_new_town__'; toggleOrgNewTownBox('edit','__add_new_town__');}" style="background: none; border: none; color: var(--ep-teal-dark); font-size: 0.78rem; font-weight: 800; cursor: pointer; padding: 0; text-decoration: underline;">+ Add New Town</button>
+                        </div>
+                        <select name="edit_event_town" id="edit_event_town" required onchange="toggleOrgNewTownBox('edit', this.value)" style="width: 100%; padding: 0.8rem 1rem; border: 1px solid var(--ep-slate-200); border-radius: 10px; font-size: 0.95rem; background: #fff;">
+                            <?php foreach ($org_towns as $t_slug => $t_label) : ?>
+                                <option value="<?php echo esc_attr($t_slug); ?>"><?php echo esc_html($t_label); ?></option>
+                            <?php endforeach; ?>
+                            <option value="__add_new_town__">+ Add New Town (Request Approval)</option>
                         </select>
+                        <div id="editNewTownBox" style="display: none; margin-top: 0.65rem; padding: 0.85rem; background: #FFFBEB; border: 1px solid #FDE68A; border-radius: 10px;">
+                            <div style="font-size: 0.78rem; font-weight: 800; color: #92400E; margin-bottom: 0.5rem;">Request Missing Town (Pending Admin Approval)</div>
+                            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; margin-bottom: 0.5rem;">
+                                <input type="text" name="edit_new_town_name" id="edit_new_town_name" placeholder="Town Name (e.g. Ondangwa)" style="padding: 0.5rem 0.7rem; border: 1px solid #CBD5E1; border-radius: 6px; font-size: 0.85rem;">
+                                <input type="text" name="edit_new_town_region" id="edit_new_town_region" placeholder="Region (e.g. Oshana)" style="padding: 0.5rem 0.7rem; border: 1px solid #CBD5E1; border-radius: 6px; font-size: 0.85rem;">
+                            </div>
+                            <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+                                <button type="button" onclick="submitOrgTownRequest('edit')" class="ep-btn ep-btn-secondary ep-btn-sm" style="font-size: 0.78rem;">Submit Town Request</button>
+                                <span id="editNewTownMsg" style="font-size: 0.78rem; font-weight: 600;"></span>
+                            </div>
+                        </div>
                     </div>
                 </div>
 
@@ -1631,12 +1700,85 @@ function epPreviewGallery(input, previewContainerId, statusId) {
     }
 }
 
+function toggleOrgNewTownBox(mode, val) {
+    const box = document.getElementById(mode === 'edit' ? 'editNewTownBox' : 'createNewTownBox');
+    if (!box) return;
+    box.style.display = (val === '__add_new_town__') ? 'block' : 'none';
+}
+
+function submitOrgTownRequest(mode) {
+    const nameEl = document.getElementById(mode === 'edit' ? 'edit_new_town_name' : 'create_new_town_name');
+    const regEl  = document.getElementById(mode === 'edit' ? 'edit_new_town_region' : 'create_new_town_region');
+    const msgEl  = document.getElementById(mode === 'edit' ? 'editNewTownMsg' : 'createNewTownMsg');
+    const selEl  = document.getElementById(mode === 'edit' ? 'edit_event_town' : 'create_event_town');
+    const name   = (nameEl?.value || '').trim();
+    const region = (regEl?.value || '').trim();
+
+    if (name.length < 2) {
+        if (msgEl) { msgEl.style.color = '#DC2626'; msgEl.textContent = 'Enter a valid town name.'; }
+        return;
+    }
+    if (msgEl) { msgEl.style.color = '#475569'; msgEl.textContent = 'Submitting...'; }
+
+    fetch('<?php echo esc_url(rest_url('eventpass/v1/towns/submit')); ?>', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-WP-Nonce': '<?php echo esc_js(wp_create_nonce('wp_rest')); ?>' },
+        body: JSON.stringify({ name: name, region: region })
+    })
+    .then(r => r.json())
+    .then(data => {
+        if (!data || !data.success) {
+            const ex = data && data.existing_town;
+            if (ex && ex.slug && selEl && ex.status === 'approved') {
+                const hasOpt = Array.from(selEl.options).some(o => o.value === ex.slug);
+                if (!hasOpt) {
+                    const opt = document.createElement('option');
+                    opt.value = ex.slug;
+                    opt.textContent = ex.display_name || ex.slug;
+                    selEl.insertBefore(opt, selEl.lastElementChild);
+                }
+                selEl.value = ex.slug;
+                toggleOrgNewTownBox(mode, ex.slug);
+            }
+            if (msgEl) {
+                msgEl.style.color = (ex && ex.status === 'approved') ? '#0284C7' : '#DC2626';
+                msgEl.textContent = (data && data.message) ? data.message : 'Submission failed.';
+            }
+            return;
+        }
+        if (msgEl) { msgEl.style.color = '#059669'; msgEl.textContent = '✓ ' + (data.message || 'Submitted for Admin approval.'); }
+        if (selEl && data.town && data.town.slug) {
+            const opt = document.createElement('option');
+            opt.value = data.town.slug;
+            opt.textContent = data.town.display_name + ' (' + data.town.status_label + ')';
+            selEl.insertBefore(opt, selEl.lastElementChild);
+            selEl.value = data.town.slug;
+        }
+        if (nameEl) nameEl.value = '';
+        if (regEl) regEl.value = '';
+    })
+    .catch(() => {
+        if (msgEl) { msgEl.style.color = '#DC2626'; msgEl.textContent = 'Network error submitting town.'; }
+    });
+}
+
 function openEditEventModal(data) {
     document.getElementById('edit_event_id').value = data.id;
     document.getElementById('edit_event_nonce').value = data.nonce;
     document.getElementById('edit_event_title').value = data.title;
     document.getElementById('edit_event_category').value = data.category;
-    document.getElementById('edit_event_town').value = data.town;
+    const editTownSel = document.getElementById('edit_event_town');
+    if (editTownSel && data.town) {
+        const hasOpt = Array.from(editTownSel.options).some(o => o.value === data.town);
+        if (!hasOpt) {
+            const tmpOpt = document.createElement('option');
+            tmpOpt.value = data.town;
+            tmpOpt.textContent = data.town + ' (Saved)';
+            editTownSel.insertBefore(tmpOpt, editTownSel.lastElementChild);
+        }
+        editTownSel.value = data.town;
+    }
+    toggleOrgNewTownBox('edit', editTownSel ? editTownSel.value : '');
     document.getElementById('edit_event_venue').value = data.venue;
     document.getElementById('edit_event_date').value = data.date;
 

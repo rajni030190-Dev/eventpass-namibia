@@ -18,7 +18,8 @@ $day         = $args['day'] ?? (get_post_meta($event_id, '_ep_event_day', true) 
 
 $venue_meta  = get_post_meta($event_id, '_ep_event_venue', true);
 $town_meta   = get_post_meta($event_id, '_ep_event_town', true);
-$venue       = $args['venue'] ?? ($venue_meta ? ($venue_meta . ($town_meta ? ', ' . ucfirst($town_meta) : '')) : 'Windhoek, Namibia');
+$town_label  = $town_meta ? (function_exists('eventpass_get_town_display_name') ? eventpass_get_town_display_name($town_meta, $event_id) : ucfirst($town_meta)) : '';
+$venue       = $args['venue'] ?? ($venue_meta ? ($venue_meta . ($town_label ? ', ' . $town_label : '')) : 'Windhoek, Namibia');
 
 $is_non_ticketed = function_exists('eventpass_is_non_ticketed_event') && eventpass_is_non_ticketed_event($event_id);
 $min_price   = get_post_meta($event_id, '_ep_min_price', true);

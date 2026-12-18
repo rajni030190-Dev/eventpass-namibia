@@ -200,3 +200,31 @@ final class EventType {
         return $key === self::NON_TICKETED ? 'Free Public Event (No Ticket Required)' : 'Ticketed Event';
     }
 }
+
+final class TownStatus {
+    public const APPROVED = 'approved';
+    public const PENDING  = 'pending';
+    public const REJECTED = 'rejected';
+    public const INACTIVE = 'inactive';
+
+    /**
+     * @return array<string, string>
+     */
+    public static function allLabels(): array {
+        return [
+            self::APPROVED => 'Approved',
+            self::PENDING  => 'Pending Approval',
+            self::REJECTED => 'Rejected',
+            self::INACTIVE => 'Inactive',
+        ];
+    }
+
+    public static function label(?string $status): string {
+        $key = strtolower(trim((string) $status));
+        $labels = self::allLabels();
+        if (isset($labels[$key])) {
+            return $labels[$key];
+        }
+        return $key !== '' ? ucwords(str_replace('_', ' ', $key)) : 'Approved';
+    }
+}

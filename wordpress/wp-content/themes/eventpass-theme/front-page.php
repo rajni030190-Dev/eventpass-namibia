@@ -294,7 +294,7 @@ $db_categories = function_exists('eventpass_get_event_categories') ? eventpass_g
                             📅 <?php echo esc_html($p_date); ?>
                         </span>
                         <span style="display: inline-flex; align-items: center; gap: 0.4rem;">
-                            📍 <?php echo esc_html($p_venue); ?>, <?php echo esc_html(ucfirst($p_town)); ?>
+                            📍 <?php echo esc_html($p_venue); ?>, <?php echo esc_html(function_exists('eventpass_get_town_display_name') ? eventpass_get_town_display_name($p_town, $p_id) : ucfirst($p_town)); ?>
                         </span>
                         <span style="display: inline-flex; align-items: center; gap: 0.4rem; color: <?php echo $p_non_tkt ? '#34D399' : 'var(--ep-cyan, #38BDF8)'; ?>; font-weight: 700;">
                             <?php echo $p_non_tkt ? '🎉 FREE ENTRY – NO TICKET REQUIRED' : ('🎟️ From N$ ' . number_format($p_price, 2)); ?>

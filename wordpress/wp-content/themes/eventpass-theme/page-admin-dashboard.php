@@ -425,7 +425,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_admin_nonce'])) {
                     update_post_meta($saved_id, '_ep_event_end_time', $ev_end);
                     update_post_meta($saved_id, '_ep_event_time', $ev_time_formatted);
                     update_post_meta($saved_id, '_ep_event_venue', $ev_venue);
-                    update_post_meta($saved_id, '_ep_event_town', $ev_town);
+                    if (function_exists('eventpass_assign_event_town')) {
+                        eventpass_assign_event_town($saved_id, $ev_town);
+                    } else {
+                        update_post_meta($saved_id, '_ep_event_town', $ev_town);
+                    }
                     update_post_meta($saved_id, '_ep_event_address', $ev_address);
                     update_post_meta($saved_id, '_ep_event_contact', $ev_contact);
                     update_post_meta($saved_id, '_ep_event_poster', $ev_poster);
@@ -537,6 +541,71 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_admin_nonce'])) {
             $action_msg  = 'Official EFT bank account details updated.';
             $action_type = 'success';
         }
+
+        // Q. Dynamic Town Management (Add, Edit, Approve, Reject, Toggle Active, Safe Delete)
+        elseif ($admin_action === 'add_town') {
+            $t_name   = sanitize_text_field($_POST['town_name'] ?? '');
+            $t_region = sanitize_text_field($_POST['town_region'] ?? '');
+            $res = function_exists('eventpass_create_or_submit_town')
+                ? eventpass_create_or_submit_town($t_name, $t_region, get_current_user_id(), true)
+                : new WP_Error('missing_module', 'Towns module not loaded.');
+            if (is_wp_error($res)) {
+                $action_msg  = $res->get_error_message();
+                $action_type = 'error';
+            } else {
+                $action_msg  = sprintf('Town "%s" added and approved for immediate use.', $res['display_name']);
+                $action_type = 'success';
+            }
+        } elseif ($admin_action === 'edit_town') {
+            $t_id     = intval($_POST['town_term_id'] ?? 0);
+            $t_name   = sanitize_text_field($_POST['town_name'] ?? '');
+            $t_region = sanitize_text_field($_POST['town_region'] ?? '');
+            $res = function_exists('eventpass_update_town')
+                ? eventpass_update_town($t_id, $t_name, $t_region)
+                : new WP_Error('missing_module', 'Towns module not loaded.');
+            if (is_wp_error($res)) {
+                $action_msg  = $res->get_error_message();
+                $action_type = 'error';
+            } else {
+                $action_msg  = sprintf('Town "%s" updated successfully.', $t_name);
+                $action_type = 'success';
+            }
+        } elseif ($admin_action === 'approve_town') {
+            $t_id = intval($_POST['town_term_id'] ?? 0);
+            if ($t_id > 0 && function_exists('eventpass_update_town_status') && eventpass_update_town_status($t_id, TownStatus::APPROVED)) {
+                $term = get_term($t_id, 'ep_event_town');
+                $action_msg  = sprintf('Town "%s" approved and is now available to all organisers and public filters.', $term ? $term->name : "#{$t_id}");
+                $action_type = 'success';
+            }
+        } elseif ($admin_action === 'reject_town') {
+            $t_id = intval($_POST['town_term_id'] ?? 0);
+            if ($t_id > 0 && function_exists('eventpass_update_town_status') && eventpass_update_town_status($t_id, TownStatus::REJECTED)) {
+                $term = get_term($t_id, 'ep_event_town');
+                $action_msg  = sprintf('Town submission "%s" marked as Rejected.', $term ? $term->name : "#{$t_id}");
+                $action_type = 'warning';
+            }
+        } elseif ($admin_action === 'toggle_town_active') {
+            $t_id = intval($_POST['town_term_id'] ?? 0);
+            if ($t_id > 0 && function_exists('eventpass_update_town_status')) {
+                $cur_st = get_term_meta($t_id, '_ep_town_status', true) ?: TownStatus::APPROVED;
+                $next_st = ($cur_st === TownStatus::INACTIVE) ? TownStatus::APPROVED : TownStatus::INACTIVE;
+                eventpass_update_town_status($t_id, $next_st);
+                $term = get_term($t_id, 'ep_event_town');
+                $action_msg  = sprintf('Town "%s" is now %s.', $term ? $term->name : "#{$t_id}", TownStatus::label($next_st));
+                $action_type = ($next_st === TownStatus::APPROVED) ? 'success' : 'warning';
+            }
+        } elseif ($admin_action === 'delete_town') {
+            $t_id = intval($_POST['town_term_id'] ?? 0);
+            $term = $t_id > 0 ? get_term($t_id, 'ep_event_town') : null;
+            $t_label = ($term instanceof WP_Term) ? $term->name : "#{$t_id}";
+            if ($t_id > 0 && function_exists('eventpass_delete_town_safely') && eventpass_delete_town_safely($t_id)) {
+                $action_msg  = sprintf('Town "%s" deleted. Existing event location labels have been safely preserved.', $t_label);
+                $action_type = 'warning';
+            } else {
+                $action_msg  = 'Failed to delete town.';
+                $action_type = 'error';
+            }
+        }
     }
 }
 
@@ -565,6 +634,10 @@ $pending_eft_orders = get_posts([
     ],
 ]);
 $eft_bank_cfg = function_exists('eventpass_get_eft_bank_details') ? eventpass_get_eft_bank_details() : [];
+$all_towns = function_exists('eventpass_get_towns') ? eventpass_get_towns() : [];
+$pending_towns_count = count(array_filter($all_towns, function ($t) {
+    return $t->status === TownStatus::PENDING;
+}));
 
 foreach ($all_orders as $ord) {
     $ord_status = get_post_meta($ord->ID, '_ep_order_payment_status', true) ?: 'completed';
@@ -1030,6 +1103,152 @@ get_header();
                                                     });">
                                                         Delete
                                                     </button>
+                                                </form>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                <?php endif; ?>
+            </div>
+        </div>
+
+        <!-- 1C. Towns & Locations Management (Under Event Management) -->
+        <div id="towns-management" style="background: #fff; border: 1px solid var(--ep-slate-200); border-radius: 16px; overflow: hidden; box-shadow: var(--ep-shadow-sm); margin-bottom: 2.5rem;">
+            <div style="padding: 1.5rem 2rem; background: #0F172A; color: #fff; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem;">
+                <div>
+                    <h2 style="font-size: 1.3rem; font-weight: 800; margin: 0 0 0.25rem 0;">Towns &amp; Locations (<?php echo count($all_towns); ?>)</h2>
+                    <p style="color: #94A3B8; font-size: 0.88rem; margin: 0;">Manage Namibian towns, approve organiser submissions, and control public location filters.</p>
+                </div>
+                <div style="display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap;">
+                    <?php if ($pending_towns_count > 0) : ?>
+                        <span style="background: rgba(245,158,11,0.22); color: #FCD34D; padding: 4px 12px; border-radius: 20px; font-size: 0.82rem; font-weight: 800;">
+                            <?php echo intval($pending_towns_count); ?> Pending Approval
+                        </span>
+                    <?php endif; ?>
+                    <span style="background: rgba(0,180,216,0.2); color: #38BDF8; padding: 4px 12px; border-radius: 20px; font-size: 0.82rem; font-weight: 800;">
+                        Dynamic Taxonomy
+                    </span>
+                </div>
+            </div>
+
+            <div style="padding: 1.5rem 2rem;">
+                <!-- Add New Town + Search & Status Filter Bar -->
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1.25rem; margin-bottom: 1.5rem; align-items: end;">
+                    <form method="POST" style="display: flex; gap: 0.65rem; flex-wrap: wrap; align-items: end; background: #F8FAFC; border: 1px solid var(--ep-slate-200); border-radius: 12px; padding: 0.9rem 1rem;">
+                        <?php wp_nonce_field('ep_admin_action', 'ep_admin_nonce'); ?>
+                        <input type="hidden" name="ep_admin_action" value="add_town">
+                        <div style="flex: 1.3; min-width: 140px;">
+                            <label style="display: block; font-size: 0.72rem; font-weight: 800; color: #475569; text-transform: uppercase; margin-bottom: 0.3rem;">Town Name *</label>
+                            <input type="text" name="town_name" required placeholder="e.g. Ondangwa" style="width: 100%; padding: 0.55rem 0.75rem; border: 1px solid #CBD5E1; border-radius: 8px; font-size: 0.88rem;">
+                        </div>
+                        <div style="flex: 1; min-width: 120px;">
+                            <label style="display: block; font-size: 0.72rem; font-weight: 800; color: #475569; text-transform: uppercase; margin-bottom: 0.3rem;">Region</label>
+                            <input type="text" name="town_region" placeholder="e.g. Oshana" style="width: 100%; padding: 0.55rem 0.75rem; border: 1px solid #CBD5E1; border-radius: 8px; font-size: 0.88rem;">
+                        </div>
+                        <button type="submit" class="ep-btn ep-btn-primary ep-btn-sm" style="height: 38px;">+ Add Town</button>
+                    </form>
+
+                    <div style="display: flex; gap: 0.65rem; flex-wrap: wrap; align-items: end; background: #F8FAFC; border: 1px solid var(--ep-slate-200); border-radius: 12px; padding: 0.9rem 1rem;">
+                        <div style="flex: 1.4; min-width: 150px;">
+                            <label style="display: block; font-size: 0.72rem; font-weight: 800; color: #475569; text-transform: uppercase; margin-bottom: 0.3rem;">Search Towns</label>
+                            <input type="text" id="epAdminTownSearch" oninput="filterAdminTowns()" placeholder="Filter by town or region..." style="width: 100%; padding: 0.55rem 0.75rem; border: 1px solid #CBD5E1; border-radius: 8px; font-size: 0.88rem;">
+                        </div>
+                        <div style="flex: 1; min-width: 130px;">
+                            <label style="display: block; font-size: 0.72rem; font-weight: 800; color: #475569; text-transform: uppercase; margin-bottom: 0.3rem;">Status</label>
+                            <select id="epAdminTownStatusFilter" onchange="filterAdminTowns()" style="width: 100%; padding: 0.55rem 0.75rem; border: 1px solid #CBD5E1; border-radius: 8px; font-size: 0.88rem; background: #fff;">
+                                <option value="">All Statuses</option>
+                                <option value="pending">Pending Approval</option>
+                                <option value="approved">Approved</option>
+                                <option value="rejected">Rejected</option>
+                                <option value="inactive">Inactive</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+
+                <?php if (empty($all_towns)) : ?>
+                    <p style="color: #64748B; text-align: center; padding: 2rem;">No towns configured yet.</p>
+                <?php else : ?>
+                    <div style="overflow-x: auto; max-height: 460px; overflow-y: auto;">
+                        <table style="width: 100%; border-collapse: collapse; font-size: 0.9rem; text-align: left;">
+                            <thead style="position: sticky; top: 0; background: #fff; z-index: 2;">
+                                <tr style="border-bottom: 2px solid var(--ep-slate-200); color: #64748B; font-size: 0.78rem; text-transform: uppercase;">
+                                    <th style="padding: 0.75rem;">Town &amp; Region</th>
+                                    <th style="padding: 0.75rem;">Status</th>
+                                    <th style="padding: 0.75rem;">Submitted By</th>
+                                    <th style="padding: 0.75rem;">Events</th>
+                                    <th style="padding: 0.75rem; text-align: right;">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="epAdminTownsBody">
+                                <?php foreach ($all_towns as $town) :
+                                    $t_status = $town->status;
+                                    $badge_style = 'background: #ECFDF5; color: #065F46;';
+                                    if ($t_status === TownStatus::PENDING) {
+                                        $badge_style = 'background: #FFFBEB; color: #92400E;';
+                                    } elseif ($t_status === TownStatus::REJECTED) {
+                                        $badge_style = 'background: #FEF2F2; color: #991B1B;';
+                                    } elseif ($t_status === TownStatus::INACTIVE) {
+                                        $badge_style = 'background: #F1F5F9; color: #475569;';
+                                    }
+                                ?>
+                                    <tr class="ep-admin-town-row" data-search="<?php echo esc_attr(strtolower($town->name . ' ' . $town->region . ' ' . $town->slug)); ?>" data-status="<?php echo esc_attr($t_status); ?>" style="border-bottom: 1px solid var(--ep-slate-100);">
+                                        <td style="padding: 0.85rem 0.75rem;">
+                                            <strong style="color: var(--ep-navy);"><?php echo esc_html($town->name); ?></strong>
+                                            <?php if (!empty($town->region)) : ?>
+                                                <span style="color: #64748B; font-size: 0.84rem;">(<?php echo esc_html($town->region); ?>)</span>
+                                            <?php endif; ?>
+                                            <div style="font-size: 0.74rem; color: #94A3B8;"><code><?php echo esc_html($town->slug); ?></code></div>
+                                        </td>
+                                        <td style="padding: 0.85rem 0.75rem;">
+                                            <span style="padding: 3px 9px; border-radius: 999px; font-weight: 700; font-size: 0.75rem; <?php echo esc_attr($badge_style); ?>">
+                                                <?php echo esc_html($town->status_label); ?>
+                                            </span>
+                                        </td>
+                                        <td style="padding: 0.85rem 0.75rem; color: #475569; font-size: 0.84rem;">
+                                            <?php echo esc_html($town->submitted_by_name); ?>
+                                        </td>
+                                        <td style="padding: 0.85rem 0.75rem; font-weight: 800; color: var(--ep-navy);">
+                                            <?php echo intval($town->count); ?>
+                                        </td>
+                                        <td style="padding: 0.85rem 0.75rem; text-align: right;">
+                                            <div style="display: inline-flex; gap: 0.4rem; flex-wrap: wrap; justify-content: flex-end;">
+                                                <?php if ($t_status === TownStatus::PENDING) : ?>
+                                                    <form method="POST" style="margin: 0;">
+                                                        <?php wp_nonce_field('ep_admin_action', 'ep_admin_nonce'); ?>
+                                                        <input type="hidden" name="ep_admin_action" value="approve_town">
+                                                        <input type="hidden" name="town_term_id" value="<?php echo intval($town->term_id); ?>">
+                                                        <button type="submit" class="ep-btn ep-btn-primary ep-btn-sm" style="background: #059669; border-color: #059669; font-size: 0.76rem;">✓ Approve</button>
+                                                    </form>
+                                                    <form method="POST" style="margin: 0;">
+                                                        <?php wp_nonce_field('ep_admin_action', 'ep_admin_nonce'); ?>
+                                                        <input type="hidden" name="ep_admin_action" value="reject_town">
+                                                        <input type="hidden" name="town_term_id" value="<?php echo intval($town->term_id); ?>">
+                                                        <button type="submit" class="ep-btn ep-btn-outline ep-btn-sm" style="color: #DC2626; border-color: #FECACA; font-size: 0.76rem;">Reject</button>
+                                                    </form>
+                                                <?php endif; ?>
+
+                                                <button type="button" onclick="openAdminEditTownModal(<?php echo intval($town->term_id); ?>, '<?php echo esc_js($town->name); ?>', '<?php echo esc_js($town->region); ?>')" class="ep-btn ep-btn-outline ep-btn-sm" style="font-size: 0.76rem;">Edit</button>
+
+                                                <?php if ($t_status === TownStatus::APPROVED || $t_status === TownStatus::INACTIVE) : ?>
+                                                    <form method="POST" style="margin: 0;">
+                                                        <?php wp_nonce_field('ep_admin_action', 'ep_admin_nonce'); ?>
+                                                        <input type="hidden" name="ep_admin_action" value="toggle_town_active">
+                                                        <input type="hidden" name="town_term_id" value="<?php echo intval($town->term_id); ?>">
+                                                        <button type="submit" class="ep-btn ep-btn-outline ep-btn-sm" style="font-size: 0.76rem;">
+                                                            <?php echo $t_status === TownStatus::INACTIVE ? 'Activate' : 'Deactivate'; ?>
+                                                        </button>
+                                                    </form>
+                                                <?php endif; ?>
+
+                                                <form method="POST" style="margin: 0;">
+                                                    <?php wp_nonce_field('ep_admin_action', 'ep_admin_nonce'); ?>
+                                                    <input type="hidden" name="ep_admin_action" value="delete_town">
+                                                    <input type="hidden" name="town_term_id" value="<?php echo intval($town->term_id); ?>">
+                                                    <button type="button" onclick="openAdminConfirmModal(this.closest('form'), { title: 'Delete Town', message: 'Delete town <strong><?php echo esc_js($town->name); ?></strong>? Existing events (<?php echo intval($town->count); ?>) will safely keep their location label.', confirmText: 'Delete Town', icon: '🗑️', theme: 'danger' })" class="ep-btn ep-btn-outline ep-btn-sm" style="color: #DC2626; border-color: #FECACA; font-size: 0.76rem;">Delete</button>
                                                 </form>
                                             </div>
                                         </td>
@@ -1978,7 +2197,59 @@ function closeAdminNonTicketedModal() {
     const modal = document.getElementById('epAdminNonTicketedModal');
     if (modal) modal.style.display = 'none';
 }
+
+function filterAdminTowns() {
+    const q = (document.getElementById('epAdminTownSearch')?.value || '').trim().toLowerCase();
+    const st = (document.getElementById('epAdminTownStatusFilter')?.value || '').trim().toLowerCase();
+    document.querySelectorAll('.ep-admin-town-row').forEach(row => {
+        const hay = row.getAttribute('data-search') || '';
+        const rst = row.getAttribute('data-status') || '';
+        const matchQ = !q || hay.includes(q);
+        const matchS = !st || rst === st;
+        row.style.display = (matchQ && matchS) ? '' : 'none';
+    });
+}
+
+function openAdminEditTownModal(termId, name, region) {
+    const modal = document.getElementById('epAdminEditTownModal');
+    document.getElementById('epEditTownId').value = termId;
+    document.getElementById('epEditTownName').value = name || '';
+    document.getElementById('epEditTownRegion').value = region || '';
+    if (modal) modal.style.display = 'flex';
+}
+
+function closeAdminEditTownModal() {
+    const modal = document.getElementById('epAdminEditTownModal');
+    if (modal) modal.style.display = 'none';
+}
 </script>
+
+<!-- Admin Edit Town Modal -->
+<div id="epAdminEditTownModal" style="display: none; position: fixed; inset: 0; background: rgba(6, 14, 32, 0.72); backdrop-filter: blur(6px); z-index: 99999; align-items: center; justify-content: center; padding: 1.5rem;">
+    <div style="background: #ffffff; border-radius: 18px; max-width: 440px; width: 100%; box-shadow: 0 25px 60px rgba(0,0,0,0.35); border: 1px solid var(--ep-slate-200); overflow: hidden;">
+        <div style="padding: 1.25rem 1.5rem; background: #0F172A; color: #fff; display: flex; justify-content: space-between; align-items: center;">
+            <h3 style="margin: 0; font-size: 1.1rem; font-weight: 800; color: #fff;">Edit Town &amp; Region</h3>
+            <button type="button" onclick="closeAdminEditTownModal()" style="background: none; border: none; color: #94A3B8; font-size: 1.4rem; cursor: pointer;">&times;</button>
+        </div>
+        <form method="POST" style="padding: 1.5rem; display: flex; flex-direction: column; gap: 1rem;">
+            <?php wp_nonce_field('ep_admin_action', 'ep_admin_nonce'); ?>
+            <input type="hidden" name="ep_admin_action" value="edit_town">
+            <input type="hidden" name="town_term_id" id="epEditTownId" value="">
+            <div>
+                <label style="display: block; font-size: 0.82rem; font-weight: 700; color: var(--ep-navy); margin-bottom: 0.35rem;">Town Name *</label>
+                <input type="text" name="town_name" id="epEditTownName" required style="width: 100%; padding: 0.65rem 0.85rem; border: 1px solid #CBD5E1; border-radius: 8px; font-size: 0.92rem;">
+            </div>
+            <div>
+                <label style="display: block; font-size: 0.82rem; font-weight: 700; color: var(--ep-navy); margin-bottom: 0.35rem;">Region</label>
+                <input type="text" name="town_region" id="epEditTownRegion" placeholder="e.g. Oshana" style="width: 100%; padding: 0.65rem 0.85rem; border: 1px solid #CBD5E1; border-radius: 8px; font-size: 0.92rem;">
+            </div>
+            <div style="display: flex; gap: 0.65rem; justify-content: flex-end; margin-top: 0.25rem;">
+                <button type="button" onclick="closeAdminEditTownModal()" class="ep-btn ep-btn-outline ep-btn-sm">Cancel</button>
+                <button type="submit" class="ep-btn ep-btn-primary ep-btn-sm">Save Changes</button>
+            </div>
+        </form>
+    </div>
+</div>
 </script>
 
 <?php
