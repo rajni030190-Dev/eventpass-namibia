@@ -248,3 +248,185 @@ function eventpass_get_min_ticket_price($event_id) {
     update_post_meta($event_id, '_ep_min_price', $min_val);
     return $min_val;
 }
+
+/**
+ * Helper: Determine whether a user is allowed to create/manage events (Admins & approved Organisers only).
+ */
+function eventpass_user_can_create_events($user = null): bool {
+    if (!$user) {
+        if (!is_user_logged_in()) {
+            return false;
+        }
+        $user = wp_get_current_user();
+    }
+    if (!$user || !$user->exists()) {
+        return false;
+    }
+    if (user_can($user, 'manage_options')) {
+        return true;
+    }
+    $roles = (array) $user->roles;
+    $is_org = in_array('event_organiser', $roles, true)
+        || in_array('ep_organiser', $roles, true)
+        || user_can($user, 'edit_ep_events');
+    if (!$is_org) {
+        return false;
+    }
+    $org_status = get_user_meta($user->ID, '_ep_organiser_status', true);
+    $blocked = class_exists('OrganiserStatus') ? OrganiserStatus::blockedStatuses() : ['pending', 'rejected', 'suspended'];
+    return !in_array($org_status, $blocked, true);
+}
+
+/**
+ * Helper: Validate and normalize a Namibian (+264) phone number.
+ * Rejects non-Namibian country codes (e.g. +91) and prevents duplicate +264 prefixes.
+ *
+ * @return array{valid: bool, normalized: string, error: string}
+ */
+function eventpass_normalize_namibia_phone(string $raw_phone): array {
+    $trimmed = trim($raw_phone);
+    if ($trimmed === '') {
+        return ['valid' => true, 'normalized' => '', 'error' => ''];
+    }
+
+    // Reject characters other than digits, +, spaces, and dashes
+    if (!preg_match('/^[\+0-9\s\-]+$/', $trimmed)) {
+        return ['valid' => false, 'normalized' => '', 'error' => 'Phone number contains invalid characters. Use +264 followed by your 8-9 digit Namibian number.'];
+    }
+
+    $compact = preg_replace('/[\s\-]+/', '', $trimmed);
+
+    // Reject any explicit non-Namibian country code (e.g. +91, +27, +1, +44)
+    if (strpos($compact, '+') === 0 && strpos($compact, '+264') !== 0) {
+        return ['valid' => false, 'normalized' => '', 'error' => 'Only Namibian phone numbers (+264) are supported. Other country codes are not permitted.'];
+    }
+
+    // Reject '+' appearing anywhere after the start (e.g. +264+264...)
+    if (substr_count($compact, '+') > 1 || (strpos($compact, '+') !== false && strpos($compact, '+') > 0)) {
+        return ['valid' => false, 'normalized' => '', 'error' => 'Duplicate or misplaced +264 country code is not allowed. Enter +264 once followed by your local number.'];
+    }
+
+    $digits = ltrim($compact, '+');
+
+    // Reject duplicate 264264... prefix
+    if (preg_match('/^264264/', $digits)) {
+        return ['valid' => false, 'normalized' => '', 'error' => 'Duplicate +264 country code detected. Enter +264 once followed by your local number.'];
+    }
+
+    if (strpos($digits, '264') === 0) {
+        $local = substr($digits, 3);
+    } elseif (strpos($digits, '0') === 0) {
+        $local = substr($digits, 1);
+    } else {
+        $local = $digits;
+    }
+
+    // Strip a single accidental leading 0 after +264 (e.g. +264 081...)
+    if (strpos($local, '0') === 0 && strlen($local) >= 9) {
+        $local = substr($local, 1);
+    }
+
+    if (!preg_match('/^[0-9]{8,9}$/', $local)) {
+        return ['valid' => false, 'normalized' => '', 'error' => 'Please enter a valid Namibian phone number (+264 followed by 8 or 9 digits, e.g. +264 81 123 4567).'];
+    }
+
+    $formatted = strlen($local) === 9
+        ? '+264 ' . substr($local, 0, 2) . ' ' . substr($local, 2, 3) . ' ' . substr($local, 5, 4)
+        : '+264 ' . substr($local, 0, 2) . ' ' . substr($local, 2, 3) . ' ' . substr($local, 5, 3);
+
+    return ['valid' => true, 'normalized' => $formatted, 'error' => ''];
+}
+
+/**
+ * Helper: Check whether a ticketed event is currently open for booking/checkout.
+ * Validates publish status, sales start date, sales closing date, event end date, and tier pricing.
+ *
+ * @return array{allowed: bool, code: string, message: string}
+ */
+function eventpass_get_event_booking_availability(int $event_id): array {
+    $post = get_post($event_id);
+    if (!$post || $post->post_type !== 'ep_event') {
+        return ['allowed' => false, 'code' => 'invalid_event', 'message' => 'Event not found.'];
+    }
+
+    if (eventpass_is_non_ticketed_event($event_id)) {
+        return ['allowed' => false, 'code' => 'non_ticketed', 'message' => 'Free public event — no ticket purchase or checkout required.'];
+    }
+
+    if ($post->post_status !== 'publish') {
+        return ['allowed' => false, 'code' => 'not_published', 'message' => 'Ticket sales are not open because this event is not published yet.'];
+    }
+
+    $now = current_time('timestamp');
+
+    // 1. Sales start date check
+    $sales_start = trim((string) get_post_meta($event_id, '_ep_sales_start_date', true));
+    if ($sales_start !== '') {
+        $start_ts = strtotime($sales_start);
+        if ($start_ts !== false && $now < $start_ts) {
+            return [
+                'allowed' => false,
+                'code'    => 'sales_not_started',
+                'message' => sprintf('Ticket sales have not opened yet. Sales open on %s CAT.', date('d M Y, H:i', $start_ts)),
+            ];
+        }
+    }
+
+    // 2. Sales closing date check
+    $sales_close = trim((string) get_post_meta($event_id, '_ep_sales_closing_date', true));
+    if ($sales_close !== '') {
+        $close_ts = strtotime($sales_close);
+        if ($close_ts !== false && $now > $close_ts) {
+            return [
+                'allowed' => false,
+                'code'    => 'sales_closed',
+                'message' => sprintf('Ticket sales closed on %s CAT.', date('d M Y, H:i', $close_ts)),
+            ];
+        }
+    }
+
+    // 3. Event date already passed check (end of event day / end time)
+    $ev_date = trim((string) get_post_meta($event_id, '_ep_event_date', true));
+    if ($ev_date !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $ev_date)) {
+        $end_time = trim((string) get_post_meta($event_id, '_ep_event_end_time', true));
+        $cutoff_str = preg_match('/^\d{2}:\d{2}$/', $end_time) ? ($ev_date . ' ' . $end_time . ':00') : ($ev_date . ' 23:59:59');
+        $cutoff_ts = strtotime($cutoff_str);
+        if ($cutoff_ts !== false && $now > $cutoff_ts) {
+            return [
+                'allowed' => false,
+                'code'    => 'event_ended',
+                'message' => 'This event has already taken place. Ticket bookings are closed.',
+            ];
+        }
+    }
+
+    // 4. Tier & pricing sanity check (prevent unintended N$0 ticket bookings)
+    $tiers = eventpass_get_event_tiers($event_id);
+    if (empty($tiers)) {
+        return [
+            'allowed' => false,
+            'code'    => 'no_tiers',
+            'message' => 'Ticket tiers are not configured for this event yet.',
+        ];
+    }
+
+    $allow_free_event = get_post_meta($event_id, '_ep_allow_free_ticketed', true) === '1';
+    $has_bookable_tier = false;
+    foreach ($tiers as $t) {
+        $price = floatval($t['price'] ?? 0);
+        $is_explicit_free = !empty($t['is_free']) || $allow_free_event;
+        if ($price > 0 || $is_explicit_free) {
+            $has_bookable_tier = true;
+            break;
+        }
+    }
+    if (!$has_bookable_tier) {
+        return [
+            'allowed' => false,
+            'code'    => 'invalid_pricing',
+            'message' => 'Ticket pricing has not been finalized for this event yet. Checkout is temporarily unavailable.',
+        ];
+    }
+
+    return ['allowed' => true, 'code' => 'open', 'message' => ''];
+}

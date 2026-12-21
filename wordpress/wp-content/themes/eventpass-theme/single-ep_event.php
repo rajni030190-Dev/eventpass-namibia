@@ -471,11 +471,16 @@ if ($event_post && $event_post->post_type === 'ep_event') {
                     <a href="<?php echo esc_url(home_url('/explore-events')); ?>" class="ep-btn ep-btn-outline" style="width: 100%; justify-content: center;">
                         <span>&larr; Explore More Events</span>
                     </a>
-                <?php else : ?>
+                <?php else :
+                    $booking_avail = function_exists('eventpass_get_event_booking_availability')
+                        ? eventpass_get_event_booking_availability($event_id)
+                        : ['allowed' => true, 'code' => 'open', 'message' => ''];
+                    $allow_free_event = get_post_meta($event_id, '_ep_allow_free_ticketed', true) === '1';
+                ?>
                 <h3 style="font-size: 1.45rem; font-weight: 800; color: var(--ep-navy); margin-bottom: 0.5rem;">Select Your Passes</h3>
                 <p style="font-size: 0.88rem; color: var(--ep-slate-600); margin-bottom: 0.85rem;">Passes are issued with unique, contactless QR codes upon booking.</p>
 
-                <!-- SOW 4.1: Ticket Sales Closing Date -->
+                <!-- Ticket Sales Closing Date -->
                 <div style="background: #FFFBEB; border: 1px solid #FDE68A; border-radius: 10px; padding: 0.65rem 0.9rem; margin-bottom: 1.35rem; display: flex; align-items: center; gap: 0.6rem; font-size: 0.83rem; color: #92400E;">
                     <span style="font-size: 1.1rem; line-height: 1;">⏳</span>
                     <div>
@@ -484,6 +489,15 @@ if ($event_post && $event_post->post_type === 'ep_event') {
                     </div>
                 </div>
 
+                <?php if (empty($booking_avail['allowed'])) : ?>
+                    <div style="background: #FEF2F2; border: 1px solid #FECACA; border-radius: 12px; padding: 1.15rem 1.25rem; margin-bottom: 1.25rem; color: #991B1B;">
+                        <strong style="display: block; font-size: 0.95rem; margin-bottom: 0.3rem;">🎟️ Ticket Booking Unavailable</strong>
+                        <p style="margin: 0; font-size: 0.88rem; line-height: 1.5;"><?php echo esc_html($booking_avail['message']); ?></p>
+                    </div>
+                    <a href="<?php echo esc_url(home_url('/explore-events')); ?>" class="ep-btn ep-btn-outline" style="width: 100%; justify-content: center;">
+                        <span>&larr; Browse Available Events</span>
+                    </a>
+                <?php else : ?>
                 <form id="epBookingForm" action="<?php echo esc_url(home_url('/checkout')); ?>" method="POST">
                     <input type="hidden" name="event_id" value="<?php echo esc_attr($event_id); ?>">
 
@@ -495,17 +509,21 @@ if ($event_post && $event_post->post_type === 'ep_event') {
                             $available  = intval($tier['available_quantity'] ?? 0);
                             $tier_desc  = $tier['desc'] ?? '';
                             $is_sold_out = ($available <= 0);
+                            $is_invalid_zero = ($tier_price <= 0 && empty($tier['is_free']) && !$allow_free_event);
+                            $is_tier_disabled = ($is_sold_out || $is_invalid_zero);
                         ?>
-                            <div style="border: 1px solid var(--ep-slate-200); border-radius: var(--ep-radius-md); padding: 1rem; background: <?php echo $is_sold_out ? '#F8FAFC' : 'var(--ep-slate-50)'; ?>;">
+                            <div style="border: 1px solid var(--ep-slate-200); border-radius: var(--ep-radius-md); padding: 1rem; background: <?php echo $is_tier_disabled ? '#F8FAFC' : 'var(--ep-slate-50)'; ?>;">
                                 <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 0.4rem;">
                                     <div>
                                         <strong style="font-size: 0.95rem; color: var(--ep-navy); display: block;"><?php echo esc_html($tier_name); ?></strong>
                                         <span style="font-size: 0.8rem; color: var(--ep-slate-600);"><?php echo esc_html($tier_desc); ?></span>
                                     </div>
                                     <div style="text-align: right;">
-                                        <span style="font-weight: 800; color: var(--ep-teal-dark); font-size: 1.1rem;">N$ <?php echo number_format($tier_price, 2); ?></span>
+                                        <span style="font-weight: 800; color: var(--ep-teal-dark); font-size: 1.1rem;"><?php echo $is_invalid_zero ? 'Price Pending' : ('N$ ' . number_format($tier_price, 2)); ?></span>
                                         <?php if ($is_sold_out) : ?>
                                             <span style="display: block; font-size: 0.75rem; color: #DC2626; font-weight: 700;">SOLD OUT</span>
+                                        <?php elseif ($is_invalid_zero) : ?>
+                                            <span style="display: block; font-size: 0.75rem; color: #B45309; font-weight: 700;">UNAVAILABLE</span>
                                         <?php else : ?>
                                             <span style="display: block; font-size: 0.7rem; color: #64748B;"><?php echo esc_html($available); ?> remaining</span>
                                         <?php endif; ?>
@@ -514,7 +532,7 @@ if ($event_post && $event_post->post_type === 'ep_event') {
 
                                 <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 0.75rem; padding-top: 0.5rem; border-top: 1px solid rgba(0,0,0,0.06);">
                                     <span style="font-size: 0.8rem; font-weight: 600; color: var(--ep-slate-600);">Quantity:</span>
-                                    <?php if ($is_sold_out) : ?>
+                                    <?php if ($is_tier_disabled) : ?>
                                         <span style="font-size: 0.8rem; color: #94A3B8; font-style: italic;">Unavailable</span>
                                     <?php else : ?>
                                         <div style="display: flex; align-items: center; gap: 0.5rem;">
@@ -555,6 +573,7 @@ if ($event_post && $event_post->post_type === 'ep_event') {
                         </div>
                     </div>
                 </form>
+                <?php endif; ?>
                 <?php endif; ?>
 
                 <!-- SOW 4.1: Social Media Sharing Functionality -->

@@ -65,10 +65,12 @@ $db_categories = function_exists('eventpass_get_event_categories') ? eventpass_g
                     <svg width="20" height="20" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/></svg>
                     <span>Explore Events</span>
                 </a>
-                <a href="<?php echo esc_url(home_url('/list-your-event')); ?>" class="ep-btn ep-btn-outline ep-btn-lg" style="color: #ffffff; border-color: rgba(255,255,255,0.4); background: rgba(255,255,255,0.08); backdrop-filter: blur(8px);">
+                <?php if (function_exists('eventpass_user_can_create_events') && eventpass_user_can_create_events()) : ?>
+                <a href="<?php echo esc_url(home_url('/organiser-dashboard')); ?>" class="ep-btn ep-btn-outline ep-btn-lg" style="color: #ffffff; border-color: rgba(255,255,255,0.4); background: rgba(255,255,255,0.08); backdrop-filter: blur(8px);">
                     <svg width="20" height="20" fill="currentColor" viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
-                    <span>List Your Event</span>
+                    <span>+ Add Event</span>
                 </a>
+                <?php endif; ?>
             </div>
         </div>
 

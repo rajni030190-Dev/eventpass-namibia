@@ -45,9 +45,12 @@
                 <div class="ep-footer-col">
                     <h4 class="ep-footer-heading">For Organisers</h4>
                     <ul class="ep-footer-links">
-                        <li><a href="<?php echo esc_url(home_url('/list-your-event')); ?>">List Your Event</a></li>
-                        <li><a href="<?php echo esc_url(home_url('/organiser-registration')); ?>">Organiser Registration</a></li>
-                        <li><a href="<?php echo esc_url(home_url('/organiser-dashboard')); ?>">Organiser Dashboard</a></li>
+                        <?php $ftr_can_add = function_exists('eventpass_user_can_create_events') && eventpass_user_can_create_events(); ?>
+                        <?php if ($ftr_can_add) : ?>
+                            <li><a href="<?php echo esc_url(home_url('/organiser-dashboard')); ?>">Add Event / Organiser Dashboard</a></li>
+                        <?php elseif (!is_user_logged_in()) : ?>
+                            <li><a href="<?php echo esc_url(home_url('/organiser-registration')); ?>">Become an Organiser</a></li>
+                        <?php endif; ?>
                         <?php if (function_exists('eventpass_user_can_access_scanner') && eventpass_user_can_access_scanner()) : ?>
                             <li><a href="<?php echo esc_url(home_url('/gate-scanner')); ?>">Ticket Scanner App</a></li>
                         <?php endif; ?>

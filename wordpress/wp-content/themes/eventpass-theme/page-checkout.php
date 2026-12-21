@@ -262,28 +262,30 @@ if ($event && $event->post_type === 'ep_event') {
         }
     }
 
-    // Default 1 ticket if accessed without specific quantities
+    // Default 1 ticket if accessed without specific quantities (only if priced > 0 or explicitly free)
     if (empty($cart_items) && !empty($db_tiers)) {
+        $allow_free_ev = get_post_meta($event_id, '_ep_allow_free_ticketed', true) === '1';
         $first_available = null;
         foreach ($db_tiers as $tier) {
-            if (intval($tier['available_quantity'] ?? 0) > 0) {
+            $t_price = floatval($tier['price'] ?? 0);
+            $t_free_ok = !empty($tier['is_free']) || $allow_free_ev;
+            if (intval($tier['available_quantity'] ?? 0) > 0 && ($t_price > 0 || $t_free_ok)) {
                 $first_available = $tier;
                 break;
             }
         }
-        if (!$first_available) {
-            $first_available = $db_tiers[0];
+        if ($first_available) {
+            $tier_key = $first_available['id'] ?? 'general';
+            $price = floatval($first_available['price'] ?? 0);
+            $cart_items[] = [
+                'id'       => $tier_key,
+                'name'     => $first_available['name'] ?? 'General Admission',
+                'price'    => $price,
+                'quantity' => 1,
+                'total'    => $price,
+            ];
+            $subtotal_amount = $price;
         }
-        $tier_key = $first_available['id'] ?? 'general';
-        $price = floatval($first_available['price'] ?? 0);
-        $cart_items[] = [
-            'id'       => $tier_key,
-            'name'     => $first_available['name'] ?? 'General Admission',
-            'price'    => $price,
-            'quantity' => 1,
-            'total'    => $price,
-        ];
-        $subtotal_amount = $price;
     }
 
     $vat_amount   = 0.0;
@@ -330,6 +332,30 @@ if ($event && $event->post_type === 'ep_event') {
                 </a>
                 <a href="<?php echo esc_url(home_url('/explore-events')); ?>" class="ep-btn ep-btn-outline">
                     <span>Browse More Events</span>
+                </a>
+            </div>
+        </div>
+    <?php else :
+        $checkout_avail = ($event && $event->post_type === 'ep_event' && function_exists('eventpass_get_event_booking_availability'))
+            ? eventpass_get_event_booking_availability($event_id)
+            : ['allowed' => true, 'code' => 'open', 'message' => ''];
+        if (!$eft_pending && !$order_pending && !$order_confirmed && empty($checkout_avail['allowed'])) : ?>
+        <div style="max-width: 640px; margin: 0 auto; background: #ffffff; border: 1px solid #FECACA; border-radius: var(--ep-radius-lg); padding: 3rem 2rem; text-align: center; box-shadow: var(--ep-shadow-md);">
+            <div style="width: 72px; height: 72px; background: #FEF2F2; color: #DC2626; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 2.25rem; margin: 0 auto 1.25rem;">⏳</div>
+            <h2 style="font-size: 1.65rem; font-weight: 800; color: var(--ep-navy); margin: 0.25rem 0 0.75rem;">
+                Ticket Checkout Unavailable
+            </h2>
+            <p style="color: #991B1B; font-size: 0.98rem; line-height: 1.65; margin-bottom: 2rem;">
+                <?php echo esc_html($checkout_avail['message']); ?>
+            </p>
+            <div style="display: flex; gap: 0.75rem; justify-content: center; flex-wrap: wrap;">
+                <?php if ($event_id > 0) : ?>
+                    <a href="<?php echo esc_url(get_permalink($event_id)); ?>" class="ep-btn ep-btn-primary">
+                        <span>&larr; Back to Event</span>
+                    </a>
+                <?php endif; ?>
+                <a href="<?php echo esc_url(home_url('/explore-events')); ?>" class="ep-btn ep-btn-outline">
+                    <span>Explore Available Events</span>
                 </a>
             </div>
         </div>
@@ -1365,6 +1391,7 @@ if ($event && $event->post_type === 'ep_event') {
                 </div>
             </div>
         </div>
+    <?php endif; ?>
     <?php endif; ?>
 
     <script>

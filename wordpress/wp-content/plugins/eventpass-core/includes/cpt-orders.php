@@ -149,6 +149,13 @@ function eventpass_create_order($args) {
         return new WP_Error('non_ticketed_event', __('This is a free non-ticketed public event. No booking or ticket purchase is required.', 'eventpass-core'));
     }
 
+    if (function_exists('eventpass_get_event_booking_availability')) {
+        $avail = eventpass_get_event_booking_availability($event_id);
+        if (empty($avail['allowed'])) {
+            return new WP_Error($avail['code'] ?: 'booking_unavailable', $avail['message'] ?: __('Ticket booking is currently unavailable for this event.', 'eventpass-core'));
+        }
+    }
+
     if (empty($customer_name) || empty($customer_email)) {
         return new WP_Error('missing_contact', __('Customer full name and email are required.', 'eventpass-core'));
     }
@@ -183,6 +190,16 @@ function eventpass_create_order($args) {
         }
 
         $tier_info = $tiers_by_id[$req_tier_id];
+        $unit_price = floatval($tier_info['price'] ?? 0);
+        $allow_free_event = get_post_meta($event_id, '_ep_allow_free_ticketed', true) === '1';
+        $is_explicit_free = !empty($tier_info['is_free']) || $allow_free_event;
+        if ($unit_price <= 0 && !$is_explicit_free) {
+            foreach ($reserved_tracking as $r_id => $r_qty) {
+                eventpass_release_tickets($event_id, $r_id, $r_qty);
+            }
+            return new WP_Error('invalid_tier_price', __('Ticket pricing is not finalized for this tier (N$ 0.00 bookings are disabled).', 'eventpass-core'));
+        }
+
         $res = eventpass_reserve_tickets($event_id, $req_tier_id, $qty);
         if (is_wp_error($res)) {
             // Roll back previous reservations
@@ -193,7 +210,6 @@ function eventpass_create_order($args) {
         }
 
         $reserved_tracking[$req_tier_id] = $qty;
-        $unit_price = floatval($tier_info['price'] ?? 0);
         $line_total = $unit_price * $qty;
         $subtotal += $line_total;
 
@@ -439,4 +455,49 @@ function eventpass_get_eft_bank_details() {
     return wp_parse_args(array_filter($saved, function ($v) {
         return $v !== '' && $v !== null;
     }), $defaults);
+}
+
+/**
+ * Validate and normalize an EFT transaction reference.
+ * Enforces UPPERCASE English letters (A-Z) and numbers (0-9) only, and prevents duplicates.
+ *
+ * @return array{valid: bool, normalized: string, error: string}
+ */
+function eventpass_validate_eft_reference(string $raw_ref, int $exclude_order_id = 0): array {
+    global $wpdb;
+
+    $normalized = strtoupper(trim($raw_ref));
+    if ($normalized === '') {
+        return ['valid' => false, 'normalized' => '', 'error' => 'Please enter a valid EFT transaction reference (4-30 alphanumeric characters).'];
+    }
+
+    if (!preg_match('/^[A-Z0-9]{4,30}$/', $normalized)) {
+        return ['valid' => false, 'normalized' => '', 'error' => 'EFT reference must contain only uppercase English letters (A-Z) and numbers (0-9), 4-30 characters, with no spaces or special characters.'];
+    }
+
+    $dup_id = intval($wpdb->get_var($wpdb->prepare(
+        "SELECT pm.post_id
+         FROM {$wpdb->postmeta} pm
+         INNER JOIN {$wpdb->posts} p ON p.ID = pm.post_id
+         LEFT JOIN {$wpdb->postmeta} pm_st ON pm_st.post_id = p.ID AND pm_st.meta_key = '_ep_order_payment_status'
+         WHERE p.post_type = 'ep_order'
+           AND pm.post_id != %d
+           AND pm.meta_key IN ('_ep_eft_customer_ref', '_ep_eft_admin_ref')
+           AND UPPER(pm.meta_value) = %s
+           AND COALESCE(pm_st.meta_value, 'pending') != 'cancelled'
+         LIMIT 1",
+        $exclude_order_id,
+        $normalized
+    )));
+
+    if ($dup_id > 0) {
+        $dup_ord_num = get_post_meta($dup_id, '_ep_order_number', true) ?: ('EP-' . $dup_id);
+        return [
+            'valid'      => false,
+            'normalized' => $normalized,
+            'error'      => sprintf('EFT reference "%s" has already been used on booking %s. Duplicate references are not allowed.', $normalized, $dup_ord_num),
+        ];
+    }
+
+    return ['valid' => true, 'normalized' => $normalized, 'error' => ''];
 }

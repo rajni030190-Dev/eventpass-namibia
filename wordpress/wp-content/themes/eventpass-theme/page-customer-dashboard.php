@@ -56,15 +56,21 @@ if ( $_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_submit_eft_proof'
             $eft_err = 'Order not found or not authorized.';
         } elseif ( $ord_status !== OrderStatus::PENDING ) {
             $eft_err = 'This booking is no longer awaiting EFT payment.';
-        } elseif ( empty($eft_ref) ) {
-            $eft_err = 'Please enter your bank EFT transaction reference number.';
         } else {
-            update_post_meta($target_oid, '_ep_eft_customer_ref', $eft_ref);
-            update_post_meta($target_oid, '_ep_eft_customer_note', $eft_note);
-            update_post_meta($target_oid, '_ep_eft_submitted_at', current_time('mysql'));
-            update_post_meta($target_oid, '_ep_eft_status', EftStatus::PROOF_SUBMITTED);
-            $ord_num_disp = get_post_meta($target_oid, '_ep_order_number', true) ?: ('EP-' . $target_oid);
-            $eft_msg = "EFT reference \"{$eft_ref}\" submitted for booking {$ord_num_disp}. Admin will verify and issue your QR passes shortly.";
+            $ref_chk = function_exists('eventpass_validate_eft_reference')
+                ? eventpass_validate_eft_reference($eft_ref, $target_oid)
+                : ['valid' => (bool) preg_match('/^[A-Z0-9]{4,30}$/', strtoupper($eft_ref)), 'normalized' => strtoupper($eft_ref), 'error' => 'Invalid EFT reference.'];
+            if ( empty($ref_chk['valid']) ) {
+                $eft_err = $ref_chk['error'];
+            } else {
+                $clean_eft_ref = $ref_chk['normalized'];
+                update_post_meta($target_oid, '_ep_eft_customer_ref', $clean_eft_ref);
+                update_post_meta($target_oid, '_ep_eft_customer_note', $eft_note);
+                update_post_meta($target_oid, '_ep_eft_submitted_at', current_time('mysql'));
+                update_post_meta($target_oid, '_ep_eft_status', EftStatus::PROOF_SUBMITTED);
+                $ord_num_disp = get_post_meta($target_oid, '_ep_order_number', true) ?: ('EP-' . $target_oid);
+                $eft_msg = "EFT reference \"{$clean_eft_ref}\" submitted for booking {$ord_num_disp}. Admin will verify and issue your QR passes shortly.";
+            }
         }
     }
 }
@@ -80,16 +86,19 @@ if ( $_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_cust_profile_acti
         $new_phone = sanitize_text_field( trim($_POST['profile_phone'] ?? '') );
         $new_pass  = $_POST['profile_new_password'] ?? '';
 
-        // Phone validation: strip spaces/dashes, must have 9-15 digits
-        $phone_digits_chk = preg_replace( '/[^0-9]/', '', $new_phone );
+        // Namibian (+264) phone validation & normalization
+        $phone_chk = function_exists('eventpass_normalize_namibia_phone')
+            ? eventpass_normalize_namibia_phone($new_phone)
+            : ['valid' => true, 'normalized' => $new_phone, 'error' => ''];
 
         if ( empty($new_name) ) {
             $profile_err = 'Full Name cannot be empty.';
-        } elseif ( ! empty($new_phone) && ( strlen( $phone_digits_chk ) < 9 || strlen( $phone_digits_chk ) > 15 || ! preg_match( '/^\+?[0-9\s\-]{9,20}$/', $new_phone ) ) ) {
-            $profile_err = 'Please enter a valid phone number (e.g. +264 81 123 4567).';
+        } elseif ( ! empty($new_phone) && empty($phone_chk['valid']) ) {
+            $profile_err = $phone_chk['error'];
         } elseif ( ! empty($new_pass) && strlen($new_pass) < 8 ) {
             $profile_err = 'New password must be at least 8 characters long.';
         } else {
+            $new_phone = ! empty($new_phone) ? $phone_chk['normalized'] : '';
             $parts = explode(' ', $new_name, 2);
             $upd = [
                 'ID'           => $user_id,
@@ -480,7 +489,7 @@ get_header();
                                         <?php wp_nonce_field('ep_submit_eft_proof_action', 'ep_eft_proof_nonce'); ?>
                                         <input type="hidden" name="ep_submit_eft_proof" value="1">
                                         <input type="hidden" name="eft_order_id" value="<?php echo intval($pe->ID); ?>">
-                                        <input type="text" name="eft_transaction_ref" required placeholder="Bank EFT Reference (e.g. NED-984312)" style="flex: 1; min-width: 200px; padding: 0.55rem 0.8rem; border: 1px solid #CBD5E1; border-radius: 6px; font-size: 0.85rem;">
+                                        <input type="text" name="eft_transaction_ref" required minlength="4" maxlength="30" pattern="[A-Z0-9]{4,30}" title="Uppercase letters (A-Z) and numbers (0-9) only, 4-30 characters" oninput="this.value = this.value.toUpperCase().replace(/[^A-Z0-9]/g, '');" placeholder="Bank EFT Reference (e.g. NED984312)" style="flex: 1; min-width: 200px; padding: 0.55rem 0.8rem; border: 1px solid #CBD5E1; border-radius: 6px; font-size: 0.85rem; text-transform: uppercase;">
                                         <input type="text" name="eft_payment_note" placeholder="Optional note / bank used" style="flex: 1; min-width: 160px; padding: 0.55rem 0.8rem; border: 1px solid #CBD5E1; border-radius: 6px; font-size: 0.85rem;">
                                         <button type="submit" class="ep-btn ep-btn-primary ep-btn-sm">Submit Reference</button>
                                     </form>
@@ -591,7 +600,8 @@ get_header();
                         </div>
                         <div>
                             <label style="display: block; font-size: 0.82rem; font-weight: 700; color: var(--ep-navy); margin-bottom: 0.35rem;">Mobile Phone (+264)</label>
-                            <input type="tel" name="profile_phone" value="<?php echo esc_attr($phone_number === '+264 (Unspecified)' ? '' : $phone_number); ?>" placeholder="+264 81 123 4567" pattern="^\+?[0-9\s\-]{9,20}$" maxlength="20" title="Enter a valid phone number e.g. +264 81 123 4567" style="width: 100%; padding: 0.65rem 0.9rem; border: 1px solid var(--ep-slate-200); border-radius: 8px; font-size: 0.92rem;">
+                            <input type="tel" id="ep_profile_phone" name="profile_phone" value="<?php echo esc_attr($phone_number === '+264 (Unspecified)' ? '+264 ' : $phone_number); ?>" placeholder="+264 81 123 4567" pattern="^\+264[\s\-0-9]{8,14}$" maxlength="18" title="Namibian phone number only: +264 followed by 8 or 9 digits (e.g. +264 81 123 4567)" oninput="epNormalizeNamibiaPhoneInput(this)" onblur="epNormalizeNamibiaPhoneInput(this)" style="width: 100%; padding: 0.65rem 0.9rem; border: 1px solid var(--ep-slate-200); border-radius: 8px; font-size: 0.92rem;">
+                            <small id="ep_profile_phone_hint" style="display: block; margin-top: 0.25rem; font-size: 0.74rem; color: #64748B;">Namibia country code (+264) only — e.g. +264 81 123 4567</small>
                         </div>
                     </div>
                     <div class="ep-form-grid-2" style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-bottom: 1.25rem;">
@@ -637,6 +647,37 @@ get_header();
 <div id="printPassContainer" style="display: none;"></div>
 
 <script>
+function epNormalizeNamibiaPhoneInput(el) {
+    if (!el) return;
+    const hint = document.getElementById('ep_profile_phone_hint');
+    let raw = el.value.trim();
+    if (raw === '' || raw === '+') {
+        el.value = '+264 ';
+        el.setCustomValidity('');
+        return;
+    }
+    const compact = raw.replace(/[\s\-]+/g, '');
+    if (compact.startsWith('+') && !compact.startsWith('+264')) {
+        el.setCustomValidity('Only Namibian (+264) numbers are allowed.');
+        if (hint) { hint.style.color = '#DC2626'; hint.textContent = 'Only Namibian country code (+264) is supported.'; }
+        return;
+    }
+    let digits = compact.replace(/^\+/, '');
+    if (digits.startsWith('264264')) {
+        digits = digits.slice(3);
+    }
+    let local = digits.startsWith('264') ? digits.slice(3) : (digits.startsWith('0') ? digits.slice(1) : digits);
+    local = local.replace(/[^0-9]/g, '').slice(0, 9);
+    el.value = '+264 ' + local;
+    if (local.length > 0 && (local.length < 8 || local.length > 9)) {
+        el.setCustomValidity('Enter 8 or 9 digits after +264 (e.g. +264 81 123 4567).');
+        if (hint) { hint.style.color = '#DC2626'; hint.textContent = 'Enter 8 or 9 digits after +264 (e.g. +264 81 123 4567).'; }
+    } else {
+        el.setCustomValidity('');
+        if (hint) { hint.style.color = '#64748B'; hint.textContent = 'Namibia country code (+264) only — e.g. +264 81 123 4567'; }
+    }
+}
+
 function showBrandedPassModal(p) {
     const body = document.getElementById('brandedPassModalBody');
     body.innerHTML = renderPassTemplate(p);

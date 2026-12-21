@@ -61,8 +61,8 @@ class EventPass_Notification_Engine {
         $mail_sent = wp_mail($to, $subject, $branded_html, $headers);
 
         if ($is_brevo) {
-            $provider = 'Brevo Production SMTP';
-            $status   = $mail_sent ? 'dispatched_brevo' : 'failed_brevo';
+            $provider = 'Official EventPass SMTP';
+            $status   = $mail_sent ? 'dispatched_smtp' : 'failed_smtp';
 
             // Record verified SMTP outcome
             self::log_notification([
@@ -114,7 +114,6 @@ class EventPass_Notification_Engine {
             <td style="background-color: #F1F5F9; padding: 20px 28px; text-align: center; font-size: 12px; color: #64748B; border-top: 1px solid #E2E8F0;">
                 <p style="margin: 0 0 4px 0;"><strong>EventPass Namibia (Pty) Ltd</strong> • Windhoek, Namibia</p>
                 <p style="margin: 0;">Bank of Namibia NPS Compliant Ticketing • <a href="{$site_url}" style="color: #00B4D8; text-decoration: none;">eventpass.com.na</a></p>
-                <p style="margin: 4px 0 0; font-size: 11px; color: #94A3B8;">Powered by Brevo Production SMTP Infrastructure</p>
             </td>
         </tr>
     </table>
@@ -581,7 +580,7 @@ HTML;
             'context'  => sanitize_key($entry['context'] ?? 'general'),
             'sent_at'  => sanitize_text_field($entry['sent_at'] ?? current_time('mysql')),
             'status'   => sanitize_key($entry['status'] ?? 'dispatched'),
-            'provider' => sanitize_text_field($entry['provider'] ?? 'Brevo SMTP'),
+            'provider' => sanitize_text_field($entry['provider'] ?? 'Official SMTP'),
         ];
 
         array_unshift($logs, $sanitized_entry);
@@ -677,6 +676,46 @@ HTML;
 HTML;
 
         return self::send_email($customer_email, $subject, $body, 'eft_booking_instructions');
+    }
+
+    /**
+     * Notify customer when a pending EFT booking is rejected/cancelled by Admin
+     */
+    public static function notify_eft_payment_rejected($order_id, $reason = '') {
+        $order_id = intval($order_id);
+        $order = get_post($order_id);
+        if (!$order || $order->post_type !== 'ep_order') {
+            return false;
+        }
+
+        $customer_email = get_post_meta($order_id, '_ep_order_customer_email', true);
+        if (empty($customer_email) || !is_email($customer_email)) {
+            return false;
+        }
+
+        $customer_name = get_post_meta($order_id, '_ep_order_customer_name', true) ?: 'Valued Attendee';
+        $order_number  = get_post_meta($order_id, '_ep_order_number', true) ?: ('EP-' . $order_id);
+        $event_id      = intval(get_post_meta($order_id, '_ep_order_event_id', true));
+        $event_title   = $event_id ? get_the_title($event_id) : 'EventPass Namibia Event';
+        $explore_url   = esc_url(home_url('/explore-events/'));
+
+        $c_name  = esc_html($customer_name);
+        $o_num   = esc_html($order_number);
+        $e_title = esc_html($event_title);
+        $r_note  = $reason !== '' ? esc_html($reason) : 'EFT payment could not be verified or booking was cancelled.';
+
+        $subject = "Booking Cancelled / EFT Not Verified – {$order_number} ({$event_title})";
+        $body = <<<HTML
+<p>Hi <strong>{$c_name}</strong>,</p>
+<p>Your pending Instant EFT booking <strong>{$o_num}</strong> for <strong>{$e_title}</strong> has been cancelled and your reserved passes have been released.</p>
+<div style="background: #FEF2F2; border: 1px solid #FECACA; border-radius: 10px; padding: 14px; margin: 16px 0; color: #991B1B; font-size: 14px;">
+    <strong>Reason:</strong> {$r_note}
+</div>
+<p>If you have already made a bank transfer, please reply to <a href="mailto:sales@eventpass.com.na" style="color: #0284C7; font-weight: 700;">sales@eventpass.com.na</a> with your proof of payment and booking reference <strong>{$o_num}</strong>.</p>
+<p><a href="{$explore_url}" style="display: inline-block; background: #0B1B3D; color: #ffffff; padding: 10px 18px; border-radius: 8px; text-decoration: none; font-weight: 700;">Browse Events</a></p>
+HTML;
+
+        return self::send_email($customer_email, $subject, $body, 'eft_payment_rejected');
     }
 
     /**

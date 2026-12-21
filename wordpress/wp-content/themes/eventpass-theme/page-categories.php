@@ -102,9 +102,15 @@ $categories = function_exists('eventpass_get_event_categories') ? eventpass_get_
             </p>
         </div>
         <div>
-            <a href="<?php echo esc_url(home_url('/list-your-event')); ?>" class="ep-btn ep-btn-primary ep-btn-lg">
-                List Your Event Now &rarr;
+            <?php if (function_exists('eventpass_user_can_create_events') && eventpass_user_can_create_events()) : ?>
+            <a href="<?php echo esc_url(home_url('/organiser-dashboard')); ?>" class="ep-btn ep-btn-primary ep-btn-lg">
+                + Add Event Now &rarr;
             </a>
+            <?php elseif (!is_user_logged_in()) : ?>
+            <a href="<?php echo esc_url(home_url('/organiser-registration')); ?>" class="ep-btn ep-btn-primary ep-btn-lg">
+                Become an Organiser &rarr;
+            </a>
+            <?php endif; ?>
         </div>
     </div>
 </div>

@@ -223,16 +223,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_admin_nonce'])) {
                     $action_msg  = $test_res['message'];
                     $action_type = $test_res['success'] ? 'success' : 'error';
                 } else {
-                    $action_msg  = 'Brevo Mailer class is not loaded.';
+                    $action_msg  = 'SMTP Mailer class is not loaded.';
                     $action_type = 'error';
                 }
             } else {
-                $action_msg  = 'Please provide a valid destination email address for Brevo testing.';
+                $action_msg  = 'Please provide a valid destination email address for SMTP testing.';
                 $action_type = 'error';
             }
         }
 
-        // G. Update Brevo Production Credentials
+        // G. Update Production SMTP Credentials
         elseif ($admin_action === 'update_brevo_credentials') {
             $brevo_user = sanitize_text_field($_POST['brevo_user'] ?? '');
             $brevo_key  = sanitize_text_field($_POST['brevo_key'] ?? '');
@@ -241,7 +241,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_admin_nonce'])) {
 
             if (class_exists('EventPass_Brevo_Mailer')) {
                 EventPass_Brevo_Mailer::save_admin_credentials($brevo_user, $brevo_key, $brevo_from, $brevo_name);
-                $action_msg  = 'Brevo SMTP credentials saved successfully! Outbound emails are now configured for Brevo production delivery.';
+                $action_msg  = 'SMTP credentials saved successfully! Outbound emails are now configured.';
                 $action_type = 'success';
             }
         }
@@ -482,22 +482,36 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_admin_nonce'])) {
                     $action_msg  = 'Order is already processed (status: ' . esc_html(OrderStatus::label($cur_status)) . ').';
                     $action_type = 'warning';
                 } else {
-                    if (!empty($admin_eft_ref)) {
-                        update_post_meta($order_id, '_ep_eft_admin_ref', $admin_eft_ref);
+                    $ref_valid = true;
+                    if (!empty($admin_eft_ref) && function_exists('eventpass_validate_eft_reference')) {
+                        $ref_chk = eventpass_validate_eft_reference($admin_eft_ref, $order_id);
+                        if (empty($ref_chk['valid'])) {
+                            $action_msg  = $ref_chk['error'];
+                            $action_type = 'error';
+                            $ref_valid   = false;
+                        } else {
+                            $admin_eft_ref = $ref_chk['normalized'];
+                        }
                     }
-                    update_post_meta($order_id, '_ep_eft_verified_by', get_current_user_id());
-                    update_post_meta($order_id, '_ep_eft_verified_at', current_time('mysql'));
-                    update_post_meta($order_id, '_ep_eft_status', EftStatus::VERIFIED);
 
-                    $res = eventpass_complete_order($order_id, PaymentMethod::EFT, ['admin_eft_ref' => $admin_eft_ref]);
-                    if (is_wp_error($res)) {
-                        $action_msg  = 'Failed to complete EFT order: ' . $res->get_error_message();
-                        $action_type = 'error';
-                    } else {
-                        $ord_num = $res['order_number'] ?? ('EP-' . $order_id);
-                        $t_count = is_array($res['tickets'] ?? null) ? count($res['tickets']) : 0;
-                        $action_msg  = sprintf('EFT payment confirmed for %s! %d QR-coded ticket(s) automatically issued and emailed to the customer.', $ord_num, $t_count);
-                        $action_type = 'success';
+                    if ($ref_valid) {
+                        if (!empty($admin_eft_ref)) {
+                            update_post_meta($order_id, '_ep_eft_admin_ref', $admin_eft_ref);
+                        }
+                        update_post_meta($order_id, '_ep_eft_verified_by', get_current_user_id());
+                        update_post_meta($order_id, '_ep_eft_verified_at', current_time('mysql'));
+                        update_post_meta($order_id, '_ep_eft_status', EftStatus::VERIFIED);
+
+                        $res = eventpass_complete_order($order_id, PaymentMethod::EFT, ['admin_eft_ref' => $admin_eft_ref]);
+                        if (is_wp_error($res)) {
+                            $action_msg  = 'Failed to complete EFT order: ' . $res->get_error_message();
+                            $action_type = 'error';
+                        } else {
+                            $ord_num = $res['order_number'] ?? ('EP-' . $order_id);
+                            $t_count = is_array($res['tickets'] ?? null) ? count($res['tickets']) : 0;
+                            $action_msg  = sprintf('EFT payment confirmed for %s! %d QR-coded ticket(s) automatically issued and emailed to the customer.', $ord_num, $t_count);
+                            $action_type = 'success';
+                        }
                     }
                 }
             }
@@ -515,7 +529,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_admin_nonce'])) {
                     $ord_num = get_post_meta($order_id, '_ep_order_number', true) ?: ('EP-' . $order_id);
                     if (function_exists('eventpass_cancel_order') && eventpass_cancel_order($order_id)) {
                         update_post_meta($order_id, '_ep_eft_status', EftStatus::CANCELLED);
-                        $action_msg  = sprintf('Pending EFT booking %s cancelled and reserved tickets released back to inventory.', $ord_num);
+                        if (class_exists('EventPass_Notification_Engine')) {
+                            EventPass_Notification_Engine::notify_eft_payment_rejected($order_id);
+                        }
+                        $action_msg  = sprintf('Pending EFT booking %s cancelled, reserved tickets released, and customer notified.', $ord_num);
                         $action_type = 'warning';
                     } else {
                         $action_msg  = 'Could not cancel booking.';
@@ -1438,7 +1455,7 @@ get_header();
                                                     <?php wp_nonce_field('ep_admin_action', 'ep_admin_nonce'); ?>
                                                     <input type="hidden" name="ep_admin_action" value="confirm_eft_payment">
                                                     <input type="hidden" name="order_id" value="<?php echo intval($pe_id); ?>">
-                                                    <input type="text" name="admin_eft_ref" placeholder="Bank Stmt Ref (opt)" style="width: 130px; padding: 0.35rem 0.55rem; border: 1px solid #CBD5E1; border-radius: 6px; font-size: 0.78rem;">
+                                                    <input type="text" name="admin_eft_ref" maxlength="30" pattern="[A-Z0-9]{4,30}" title="Uppercase letters (A-Z) and numbers (0-9) only" oninput="this.value = this.value.toUpperCase().replace(/[^A-Z0-9]/g, '');" placeholder="Bank Stmt Ref (opt)" style="width: 130px; padding: 0.35rem 0.55rem; border: 1px solid #CBD5E1; border-radius: 6px; font-size: 0.78rem; text-transform: uppercase;">
                                                     <button type="button" onclick="openAdminConfirmModal(this.closest('form'), { title: 'Confirm EFT Payment', message: 'Confirm EFT payment received for <strong><?php echo esc_js($pe_num); ?></strong> (N$ <?php echo esc_js(number_format($pe_total, 2)); ?>) and automatically issue QR tickets?', confirmText: 'Confirm &amp; Issue Tickets', icon: '🏦', theme: 'success' })" class="ep-btn ep-btn-primary ep-btn-sm" style="background: #059669; border-color: #059669;">✓ Confirm &amp; Issue</button>
                                                 </form>
                                                 <form method="POST" style="display: inline;">
@@ -1471,6 +1488,16 @@ get_header();
                         <div><label style="font-size: 0.75rem; font-weight: 700; color: #475569;">SWIFT Code</label><input type="text" name="eft_swift_code" value="<?php echo esc_attr($eft_bank_cfg['swift_code'] ?? ''); ?>" style="width: 100%; padding: 0.45rem 0.65rem; border: 1px solid #CBD5E1; border-radius: 6px; font-size: 0.84rem;"></div>
                         <div><label style="font-size: 0.75rem; font-weight: 700; color: #475569;">Proof of Payment Email</label><input type="email" name="eft_proof_email" value="<?php echo esc_attr($eft_bank_cfg['proof_email'] ?? ''); ?>" style="width: 100%; padding: 0.45rem 0.65rem; border: 1px solid #CBD5E1; border-radius: 6px; font-size: 0.84rem;"></div>
                         <div style="grid-column: 1 / -1; text-align: right;"><button type="submit" class="ep-btn ep-btn-secondary ep-btn-sm">Save Bank Details</button></div>
+                    </form>
+                </details>
+                <!-- Brevo SMTP Diagnostic Test -->
+                <details style="margin-top: 0.85rem; border: 1px solid var(--ep-slate-200); border-radius: 10px; padding: 0.85rem 1.15rem; background: #F8FAFC;">
+                    <summary style="cursor: pointer; font-weight: 800; color: var(--ep-navy); font-size: 0.9rem;">📧 Email &amp; SMTP Diagnostic Test</summary>
+                    <form method="POST" style="display: flex; gap: 0.65rem; flex-wrap: wrap; align-items: center; margin-top: 0.9rem;">
+                        <?php wp_nonce_field('ep_admin_action', 'ep_admin_nonce'); ?>
+                        <input type="hidden" name="ep_admin_action" value="test_brevo_smtp">
+                        <input type="email" name="test_email" required placeholder="Enter recipient email (e.g. your@gmail.com)" style="flex: 1; min-width: 240px; padding: 0.5rem 0.75rem; border: 1px solid #CBD5E1; border-radius: 8px; font-size: 0.88rem;">
+                        <button type="submit" class="ep-btn ep-btn-primary ep-btn-sm">Send Test Email</button>
                     </form>
                 </details>
             </div>

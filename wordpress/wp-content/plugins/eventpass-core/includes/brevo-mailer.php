@@ -96,16 +96,16 @@ class EventPass_Brevo_Mailer {
         $cfg = self::get_config();
         $errors = [];
 
-        // 1. Host Validation (Brevo Only)
+        // 1. Host Validation (Brevo & Official Hosting SMTP)
         if (empty($cfg['host'])) {
-            $errors[] = 'Brevo SMTP host is missing. Expected: smtp-relay.brevo.com';
-        } elseif (stripos($cfg['host'], 'brevo.com') === false && stripos($cfg['host'], 'sendinblue.com') === false) {
-            $errors[] = 'Invalid SMTP host [' . esc_html($cfg['host']) . ']. Brevo is the only authorized production SMTP provider (smtp-relay.brevo.com).';
+            $errors[] = 'SMTP host is missing.';
+        } elseif (!preg_match('/^[a-z0-9.-]+$/i', $cfg['host'])) {
+            $errors[] = 'Invalid SMTP host [' . esc_html($cfg['host']) . '].';
         }
 
         // 2. Port & Encryption
-        if (!in_array($cfg['port'], [587, 465, 2525])) {
-            $errors[] = 'Unsupported Brevo SMTP port (' . intval($cfg['port']) . '). Brevo standard is Port 587 with TLS.';
+        if (!in_array($cfg['port'], [25, 465, 587, 2525], true)) {
+            $errors[] = 'Unsupported SMTP port (' . intval($cfg['port']) . ').';
         }
 
         if ($cfg['port'] === 587 && $cfg['secure'] !== 'tls') {
@@ -116,15 +116,15 @@ class EventPass_Brevo_Mailer {
 
         // 3. User & Key
         if (empty($cfg['user'])) {
-            $errors[] = 'Brevo SMTP login/username is not configured in wp-config.php or environment.';
+            $errors[] = 'SMTP login/username is not configured in wp-config.php or environment.';
         }
         if (empty($cfg['pass'])) {
-            $errors[] = 'Brevo SMTP master key/password is not configured in wp-config.php or environment.';
+            $errors[] = 'SMTP password/key is not configured in wp-config.php or environment.';
         }
 
         // 4. Sender Identity
         if (empty($cfg['from_email']) || !is_email($cfg['from_email'])) {
-            $errors[] = 'Brevo sender email is invalid or unauthenticated.';
+            $errors[] = 'Sender email is invalid or not configured.';
         }
 
         $masked_user = 'Not Configured';
@@ -197,7 +197,7 @@ class EventPass_Brevo_Mailer {
         ];
 
         // Custom X-Mailer Header
-        $phpmailer->XMailer = 'EventPass Namibia / Brevo SMTP Engine';
+        $phpmailer->XMailer = 'EventPass Namibia Mailer';
     }
 
     /**
@@ -215,14 +215,14 @@ class EventPass_Brevo_Mailer {
         if (!$validation['valid']) {
             return [
                 'success' => false,
-                'message' => 'Brevo SMTP configuration is incomplete or invalid: ' . implode('; ', $validation['errors']),
+                'message' => 'SMTP configuration is incomplete or invalid: ' . implode('; ', $validation['errors']),
             ];
         }
 
-        $subject = 'EventPass Namibia • Brevo Production SMTP Verification';
-        $body = '<p>This is a live diagnostic verification email dispatched from EventPass Namibia via <strong>Brevo Production SMTP (smtp-relay.brevo.com:587 TLS)</strong>.</p>'
+        $subject = 'EventPass Namibia • Production SMTP Verification';
+        $body = '<p>This is a live diagnostic verification email dispatched from EventPass Namibia via <strong>Official SMTP (' . esc_html($validation['host'] . ':' . $validation['port']) . ')</strong>.</p>'
               . '<p>Timestamp: <strong>' . current_time('mysql') . ' CAT</strong></p>'
-              . '<p>Status: Authenticated Brevo sender connection verified successfully.</p>';
+              . '<p>Status: Authenticated SMTP sender connection verified successfully.</p>';
 
         $headers = [
             'Content-Type: text/html; charset=UTF-8',
@@ -248,21 +248,21 @@ class EventPass_Brevo_Mailer {
             EventPass_Notification_Engine::log_notification([
                 'to'         => $target_email,
                 'subject'    => $subject,
-                'context'    => 'brevo_test',
+                'context'    => 'smtp_test',
                 'sent_at'    => current_time('mysql'),
-                'status'     => 'dispatched_brevo',
-                'provider'   => 'Brevo Production SMTP',
+                'status'     => 'dispatched_smtp',
+                'provider'   => 'Official EventPass SMTP',
             ]);
 
             return [
                 'success' => true,
-                'message' => 'Test email successfully transmitted through Brevo SMTP to ' . esc_html($target_email) . '.',
+                'message' => 'Test email successfully transmitted via Official SMTP to ' . esc_html($target_email) . '.',
             ];
         } else {
             $err_detail = !empty($caught_error) ? ' (' . esc_html($caught_error) . ')' : '';
             return [
                 'success' => false,
-                'message' => 'Brevo SMTP rejected transmission' . $err_detail . '. Please verify Brevo credentials and sender domain authentication in the Brevo console.',
+                'message' => 'SMTP rejected transmission' . $err_detail . '. Please verify SMTP credentials and sender configuration.',
             ];
         }
     }
