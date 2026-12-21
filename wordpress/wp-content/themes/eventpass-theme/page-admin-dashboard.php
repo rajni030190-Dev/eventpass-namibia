@@ -214,24 +214,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_admin_nonce'])) {
             }
         }
 
-        // F. Brevo Production SMTP Diagnostic Test
-        elseif ($admin_action === 'test_brevo_smtp') {
-            $test_target = sanitize_email($_POST['test_email'] ?? '');
-            if (!empty($test_target) && is_email($test_target)) {
-                if (class_exists('EventPass_Brevo_Mailer')) {
-                    $test_res = EventPass_Brevo_Mailer::send_test_email($test_target);
-                    $action_msg  = $test_res['message'];
-                    $action_type = $test_res['success'] ? 'success' : 'error';
-                } else {
-                    $action_msg  = 'SMTP Mailer class is not loaded.';
-                    $action_type = 'error';
-                }
-            } else {
-                $action_msg  = 'Please provide a valid destination email address for SMTP testing.';
-                $action_type = 'error';
-            }
-        }
-
         // G. Update Production SMTP Credentials
         elseif ($admin_action === 'update_brevo_credentials') {
             $brevo_user = sanitize_text_field($_POST['brevo_user'] ?? '');
@@ -1488,16 +1470,6 @@ get_header();
                         <div><label style="font-size: 0.75rem; font-weight: 700; color: #475569;">SWIFT Code</label><input type="text" name="eft_swift_code" value="<?php echo esc_attr($eft_bank_cfg['swift_code'] ?? ''); ?>" style="width: 100%; padding: 0.45rem 0.65rem; border: 1px solid #CBD5E1; border-radius: 6px; font-size: 0.84rem;"></div>
                         <div><label style="font-size: 0.75rem; font-weight: 700; color: #475569;">Proof of Payment Email</label><input type="email" name="eft_proof_email" value="<?php echo esc_attr($eft_bank_cfg['proof_email'] ?? ''); ?>" style="width: 100%; padding: 0.45rem 0.65rem; border: 1px solid #CBD5E1; border-radius: 6px; font-size: 0.84rem;"></div>
                         <div style="grid-column: 1 / -1; text-align: right;"><button type="submit" class="ep-btn ep-btn-secondary ep-btn-sm">Save Bank Details</button></div>
-                    </form>
-                </details>
-                <!-- Brevo SMTP Diagnostic Test -->
-                <details style="margin-top: 0.85rem; border: 1px solid var(--ep-slate-200); border-radius: 10px; padding: 0.85rem 1.15rem; background: #F8FAFC;">
-                    <summary style="cursor: pointer; font-weight: 800; color: var(--ep-navy); font-size: 0.9rem;">📧 Email &amp; SMTP Diagnostic Test</summary>
-                    <form method="POST" style="display: flex; gap: 0.65rem; flex-wrap: wrap; align-items: center; margin-top: 0.9rem;">
-                        <?php wp_nonce_field('ep_admin_action', 'ep_admin_nonce'); ?>
-                        <input type="hidden" name="ep_admin_action" value="test_brevo_smtp">
-                        <input type="email" name="test_email" required placeholder="Enter recipient email (e.g. your@gmail.com)" style="flex: 1; min-width: 240px; padding: 0.5rem 0.75rem; border: 1px solid #CBD5E1; border-radius: 8px; font-size: 0.88rem;">
-                        <button type="submit" class="ep-btn ep-btn-primary ep-btn-sm">Send Test Email</button>
                     </form>
                 </details>
             </div>
