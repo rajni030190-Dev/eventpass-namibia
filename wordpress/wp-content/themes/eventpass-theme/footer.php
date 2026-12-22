@@ -45,12 +45,9 @@
                 <div class="ep-footer-col">
                     <h4 class="ep-footer-heading">For Organisers</h4>
                     <ul class="ep-footer-links">
-                        <?php $ftr_can_add = function_exists('eventpass_user_can_create_events') && eventpass_user_can_create_events(); ?>
-                        <?php if ($ftr_can_add) : ?>
-                            <li><a href="<?php echo esc_url(home_url('/organiser-dashboard')); ?>">Add Event / Organiser Dashboard</a></li>
-                        <?php elseif (!is_user_logged_in()) : ?>
-                            <li><a href="<?php echo esc_url(home_url('/organiser-registration')); ?>">Become an Organiser</a></li>
-                        <?php endif; ?>
+                        <li><a href="<?php echo esc_url(home_url('/list-your-event')); ?>">List Your Event</a></li>
+                        <li><a href="<?php echo esc_url(home_url('/organiser-registration')); ?>">Organiser Registration</a></li>
+                        <li><a href="<?php echo esc_url(home_url('/organiser-dashboard')); ?>">Organiser Dashboard</a></li>
                         <?php if (function_exists('eventpass_user_can_access_scanner') && eventpass_user_can_access_scanner()) : ?>
                             <li><a href="<?php echo esc_url(home_url('/gate-scanner')); ?>">Ticket Scanner App</a></li>
                         <?php endif; ?>
@@ -93,26 +90,6 @@
     </footer>
 </div><!-- #page -->
 
-<script>
-window.epEncodeWafSafeFields = function(form, fieldNames) {
-    if (!form || !Array.isArray(fieldNames)) return;
-    fieldNames.forEach(function(name) {
-        var el = form.querySelector('[name="' + name + '"]');
-        if (!el) return;
-        var val = el.value || '';
-        if (!val) return;
-        var hidden = form.querySelector('input[name="' + name + '_b64"]');
-        if (!hidden) {
-            hidden = document.createElement('input');
-            hidden.type = 'hidden';
-            hidden.name = name + '_b64';
-            form.appendChild(hidden);
-        }
-        hidden.value = btoa(unescape(encodeURIComponent(val)));
-        el.value = '';
-    });
-};
-</script>
 <?php wp_footer(); ?>
 </body>
 </html>

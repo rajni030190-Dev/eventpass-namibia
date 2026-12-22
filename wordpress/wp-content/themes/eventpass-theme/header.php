@@ -96,12 +96,9 @@
 
             <!-- Desktop Action CTAs (Hidden on tablet/mobile) -->
             <div class="ep-header-actions">
-                <?php $hdr_can_add_event = function_exists('eventpass_user_can_create_events') ? eventpass_user_can_create_events() : ($hdr_is_admin || $hdr_is_org); ?>
-                <?php if ($hdr_can_add_event) : ?>
-                <a href="<?php echo esc_url(home_url('/organiser-dashboard')); ?>" class="ep-btn ep-btn-outline ep-btn-sm" style="border-color: var(--ep-teal); color: var(--ep-teal-dark);">
-                    <span>+ Add Event</span>
+                <a href="<?php echo esc_url(home_url('/list-your-event')); ?>" class="ep-btn ep-btn-outline ep-btn-sm" style="border-color: var(--ep-teal); color: var(--ep-teal-dark);">
+                    <span>List Your Event</span>
                 </a>
-                <?php endif; ?>
                 <?php if ( is_user_logged_in() ) : 
                     $curr_user = wp_get_current_user();
                     $short_name = explode(' ', trim($curr_user->display_name ?: $curr_user->user_login))[0];
@@ -151,11 +148,9 @@
                 </ul>
 
                 <div class="ep-mobile-action-buttons">
-                    <?php if ($hdr_can_add_event) : ?>
-                    <a href="<?php echo esc_url(home_url('/organiser-dashboard')); ?>" class="ep-btn ep-btn-outline ep-btn-md" style="width: 100%; justify-content: center; border-color: var(--ep-teal); color: var(--ep-teal-dark);">
-                        + Add Event
+                    <a href="<?php echo esc_url(home_url('/list-your-event')); ?>" class="ep-btn ep-btn-outline ep-btn-md" style="width: 100%; justify-content: center; border-color: var(--ep-teal); color: var(--ep-teal-dark);">
+                        + List Your Event
                     </a>
-                    <?php endif; ?>
                     <?php if ( is_user_logged_in() ) : 
                         $m_user = wp_get_current_user();
                         $m_dash = home_url('/customer-dashboard');
