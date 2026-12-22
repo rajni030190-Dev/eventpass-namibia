@@ -166,8 +166,8 @@ if ($action === 'new_password' && $_SERVER['REQUEST_METHOD'] === 'POST' && isset
         $u_email = sanitize_email(trim($_POST['user_email'] ?? ''));
         $req_id  = sanitize_text_field($_POST['request_id'] ?? '');
         $token   = sanitize_text_field($_POST['reset_token'] ?? '');
-        $pass1   = $_POST['new_pass'] ?? '';
-        $pass2   = $_POST['confirm_pass'] ?? '';
+        $pass1   = wp_unslash($_POST['new_pass'] ?? '');
+        $pass2   = wp_unslash($_POST['confirm_pass'] ?? '');
 
         $target_user_email   = $u_email;
         $reset_request_id    = $req_id;
@@ -196,8 +196,8 @@ if ($action === 'login' && $_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST
     if (!wp_verify_nonce($_POST['ep_login_nonce'], 'ep_customer_login_action')) {
         $login_error = 'Security session expired. Please refresh and try again.';
     } else {
-        $user_input = sanitize_text_field($_POST['user_login'] ?? '');
-        $password   = $_POST['user_password'] ?? '';
+        $user_input = sanitize_text_field(wp_unslash($_POST['user_login'] ?? ''));
+        $password   = wp_unslash($_POST['user_password'] ?? '');
         $remember   = !empty($_POST['rememberme']);
 
         if (empty($user_input) || empty($password)) {
