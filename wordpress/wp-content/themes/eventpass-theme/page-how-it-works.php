@@ -140,19 +140,19 @@ get_header();
         <div class="ep-hiw-step-card">
             <div>
                 <span class="ep-hiw-step-pill">Step 03 • Secure Payment</span>
-                <h3 style="font-size: 1.85rem; font-weight: 800; color: var(--ep-navy); margin-bottom: 0.85rem; line-height: 1.25;">Fast Namibian Card Checkout</h3>
+                <h3 style="font-size: 1.85rem; font-weight: 800; color: var(--ep-navy); margin-bottom: 0.85rem; line-height: 1.25;">Fast Namibian Instant EFT Checkout</h3>
                 <p style="color: var(--ep-slate-600); font-size: 1.05rem; line-height: 1.65; margin-bottom: 1.25rem;">
-                    Pay securely with your Visa or Mastercard issued by any Namibian financial institution through <strong>Finatic Namibia</strong>. Protected with bank-grade 256-bit TLS encryption.
+                    Pay securely via <strong>Instant EFT</strong> through any major Namibian financial institution (with Visa &amp; Mastercard card checkout coming soon). Protected with bank-grade 256-bit TLS encryption.
                 </p>
                 <ul class="ep-hiw-bullets">
+                    <li><span class="ep-check-icon">✓</span> <span><strong>Payment Options:</strong> Instant EFT (Available Now) &bull; Card Payment (Coming Soon).</span></li>
                     <li><span class="ep-check-icon">✓</span> <span><strong>Supported Banks:</strong> Bank Windhoek, FNB Namibia, Standard Bank, Nedbank.</span></li>
-                    <li><span class="ep-check-icon">✓</span> <span><strong>Bank of Namibia NPS Compliant:</strong> Certified local payment rails.</span></li>
-                    <li><span class="ep-check-icon">✓</span> <span><strong>Instant Verification:</strong> No delays; ticket generated immediately.</span></li>
+                    <li><span class="ep-check-icon">✓</span> <span><strong>Verified Ticket Issuance:</strong> Once your EFT payment is verified, your QR ticket is issued automatically.</span></li>
                 </ul>
             </div>
             <div class="ep-hiw-visual-box" style="background: linear-gradient(135deg, #0B1B3D 0%, #060E20 100%); color: #fff; padding: 2rem; border: 1px solid rgba(0, 180, 216, 0.3);">
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem;">
-                    <strong style="color: #fff; font-size: 1.05rem;">Finatic Namibia Payment Terminal</strong>
+                    <strong style="color: #fff; font-size: 1.05rem;">EventPass Instant EFT Checkout</strong>
                     <span style="font-size: 0.72rem; background: var(--ep-success); color: #fff; padding: 0.25rem 0.6rem; border-radius: 4px; font-weight: 700;">256-BIT TLS</span>
                 </div>
                 <div style="display: flex; gap: 0.75rem; margin-bottom: 1.5rem; flex-wrap: wrap;">
@@ -164,8 +164,8 @@ get_header();
                 <div style="background: rgba(16, 185, 129, 0.15); border: 1px solid rgba(16, 185, 129, 0.4); border-radius: 10px; padding: 1rem; display: flex; align-items: center; gap: 0.75rem;">
                     <span style="font-size: 1.4rem;">🛡️</span>
                     <div>
-                        <strong style="color: #34D399; font-size: 0.9rem; display: block;">Payment Approved & Confirmed</strong>
-                        <span style="font-size: 0.75rem; color: #CBD5E1;">Trans ID: FIN-84920 • Amount: N$ 180.00</span>
+                        <strong style="color: #34D399; font-size: 0.9rem; display: block;">Instant EFT Verified &amp; Confirmed</strong>
+                        <span style="font-size: 0.75rem; color: #CBD5E1;">Ref: EP-2026-8492 • Amount: N$ 180.00</span>
                     </div>
                 </div>
             </div>

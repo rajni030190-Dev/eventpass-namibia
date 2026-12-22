@@ -66,7 +66,7 @@ get_header();
                 Before EventPass Namibia, securing tickets often meant long queues at physical ticket desks, handling paper vouchers prone to damage or counterfeiting, and organizers dealing with stressful gate verification.
             </p>
             <p style="color: var(--ep-slate-600); line-height: 1.75; font-size: 1.05rem; margin-bottom: 1.5rem;">
-                We engineered EventPass to modernize this experience entirely: an attendee can discover a festival, pay in seconds using their Namibian bank card through Finatic, and present an encrypted QR code right from their phone screen.
+                We engineered EventPass to modernize this experience entirely: an attendee can discover a festival, pay securely via Instant EFT or Namibian bank payment options, and present an encrypted QR code right from their phone screen.
             </p>
             <div style="background: rgba(0,180,216,0.06); border-left: 4px solid var(--ep-teal); padding: 1rem 1.5rem; border-radius: 0 8px 8px 0; margin-bottom: 2rem;">
                 <p style="margin: 0; font-weight: 700; color: var(--ep-navy); font-size: 1rem;">
