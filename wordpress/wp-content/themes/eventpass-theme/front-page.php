@@ -179,8 +179,9 @@ $db_categories = function_exists('eventpass_get_event_categories') ? eventpass_g
                 'post_type'      => 'ep_event',
                 'post_status'    => 'publish',
                 'posts_per_page' => 4,
-                'orderby'        => 'date',
-                'order'          => 'DESC',
+                'orderby'        => 'meta_value',
+                'meta_key'       => '_ep_event_date',
+                'order'          => 'ASC',
             ]);
 
             if ($featured_query->have_posts()) :
@@ -397,7 +398,7 @@ $db_categories = function_exists('eventpass_get_event_categories') ? eventpass_g
             $upcoming_query = new WP_Query([
                 'post_type'      => 'ep_event',
                 'post_status'    => 'publish',
-                'posts_per_page' => 6,
+                'posts_per_page' => 8,
                 'orderby'        => 'meta_value',
                 'meta_key'       => '_ep_event_date',
                 'order'          => 'ASC',
