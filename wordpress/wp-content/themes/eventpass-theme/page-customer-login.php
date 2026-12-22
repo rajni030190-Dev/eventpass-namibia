@@ -90,11 +90,12 @@ if (is_user_logged_in() && $action === 'login') {
     }
 }
 
-$login_error        = '';
-$login_success      = '';
-$dev_otp_hint       = '';
-$target_user_login  = sanitize_text_field($_REQUEST['user_login'] ?? '');
-$target_user_email  = '';
+$login_error         = '';
+$login_success       = '';
+$dev_otp_hint        = '';
+$login_page_url      = get_permalink() ?: home_url('/customer-login/');
+$target_user_email   = sanitize_email($_REQUEST['user_email'] ?? ($_REQUEST['user_login'] ?? ''));
+$reset_request_id    = sanitize_text_field($_REQUEST['request_id'] ?? '');
 $reset_session_token = sanitize_text_field($_REQUEST['reset_token'] ?? '');
 
 // -----------------------------------------------------------------------------
@@ -104,46 +105,20 @@ if ($action === 'lostpassword' && $_SERVER['REQUEST_METHOD'] === 'POST' && isset
     if (!wp_verify_nonce($_POST['ep_lostpass_nonce'], 'ep_lostpass_action')) {
         $login_error = 'Security session expired. Please refresh and try again.';
     } else {
-        $user_input = sanitize_text_field($_POST['user_login'] ?? '');
-        if (empty($user_input)) {
-            $login_error = 'Please enter your registered email address or username.';
-        } else {
-            $user = null;
-            if (is_email($user_input)) {
-                $user = get_user_by('email', $user_input);
-            }
-            if (!$user) {
-                $user = get_user_by('login', $user_input);
-            }
-            if (!$user && strtolower($user_input) === 'admin@eventpass.com.na') {
-                $user = get_user_by('login', 'admin');
-            }
-
-            if (!$user) {
-                $login_error = 'No account found matching that email address or username.';
+        $raw_email = sanitize_email(trim($_POST['user_login'] ?? ''));
+        if (class_exists('EventPass_Password_Reset')) {
+            $res = EventPass_Password_Reset::request_otp($raw_email);
+            if ($res['success']) {
+                $target_user_email = $res['email'];
+                $reset_request_id  = $res['request_id'];
+                $action            = 'verify_otp';
+                $login_success     = $res['message'];
             } else {
-                // Generate genuine 6-digit numeric OTP
-                $otp = sprintf('%06d', wp_rand(100000, 999999));
-                update_user_meta($user->ID, '_ep_pwd_reset_otp', wp_hash_password($otp));
-                update_user_meta($user->ID, '_ep_pwd_reset_otp_exp', time() + 900); // 15 mins
-                update_user_meta($user->ID, '_ep_pwd_reset_otp_attempts', 0);
-
-                // Dispatch genuine OTP email via Brevo / Central Notification Engine
-                $dispatched = false;
-                if (class_exists('EventPass_Notification_Engine')) {
-                    $dispatched = EventPass_Notification_Engine::notify_password_reset_otp($user->ID, $otp);
-                }
-
-                $target_user_login = $user->user_login;
-                $em = $user->user_email;
-                $parts = explode('@', $em);
-                $target_user_email = (strlen($parts[0]) > 2 ? substr($parts[0], 0, 2) . '***' : $parts[0]) . '@' . ($parts[1] ?? 'domain.com');
-
-                $action = 'verify_otp';
-                $login_success = 'A 6-digit verification code has been dispatched to your email address (' . esc_html($target_user_email) . ').';
-
-
+                $login_error = $res['message'];
+                $action      = 'lostpassword';
             }
+        } else {
+            $login_error = 'Password recovery service is temporarily unavailable.';
         }
     }
 }
@@ -155,49 +130,28 @@ if ($action === 'verify_otp' && $_SERVER['REQUEST_METHOD'] === 'POST' && isset($
     if (!wp_verify_nonce($_POST['ep_verify_otp_nonce'], 'ep_verify_otp_action')) {
         $login_error = 'Security session expired. Please try again.';
     } else {
-        $u_login  = sanitize_text_field($_POST['user_login'] ?? '');
+        $u_email     = sanitize_email(trim($_POST['user_email'] ?? ''));
+        $req_id      = sanitize_text_field($_POST['request_id'] ?? '');
         $entered_otp = preg_replace('/\D/', '', sanitize_text_field($_POST['otp_code'] ?? ''));
 
-        $user = get_user_by('login', $u_login);
-        if (!$user) {
-            $user = get_user_by('email', $u_login);
-        }
+        $target_user_email = $u_email;
+        $reset_request_id  = $req_id;
 
-        if (!$user) {
-            $login_error = 'Invalid verification session. Please restart password recovery.';
-            $action = 'lostpassword';
-        } else {
-            $target_user_login = $user->user_login;
-            $attempts = intval(get_user_meta($user->ID, '_ep_pwd_reset_otp_attempts', true));
-            $exp      = intval(get_user_meta($user->ID, '_ep_pwd_reset_otp_exp', true));
-            $hash     = get_user_meta($user->ID, '_ep_pwd_reset_otp', true);
-
-            if ($attempts >= 5) {
-                delete_user_meta($user->ID, '_ep_pwd_reset_otp');
-                $login_error = 'Too many failed verification attempts. Please request a new code.';
-                $action = 'lostpassword';
-            } elseif (empty($hash) || time() > $exp) {
-                $login_error = 'Your verification code has expired. Please request a new one.';
-                $action = 'lostpassword';
-            } elseif (!wp_check_password($entered_otp, $hash)) {
-                update_user_meta($user->ID, '_ep_pwd_reset_otp_attempts', $attempts + 1);
-                $remaining = 5 - ($attempts + 1);
-                $login_error = "Invalid 6-digit verification code. Please check your email and try again ({$remaining} attempts remaining).";
-                $action = 'verify_otp';
+        if (class_exists('EventPass_Password_Reset')) {
+            $res = EventPass_Password_Reset::verify_otp($u_email, $entered_otp, $req_id);
+            if ($res['success']) {
+                $target_user_email   = $res['email'];
+                $reset_request_id    = $res['request_id'];
+                $reset_session_token = $res['reset_token'];
+                $action              = 'new_password';
+                $login_success       = $res['message'];
             } else {
-                // Genuine OTP verified! Clear OTP and issue temporary single-use reset token
-                delete_user_meta($user->ID, '_ep_pwd_reset_otp');
-                delete_user_meta($user->ID, '_ep_pwd_reset_otp_exp');
-                delete_user_meta($user->ID, '_ep_pwd_reset_otp_attempts');
-
-                $session_token = wp_generate_password(32, false);
-                update_user_meta($user->ID, '_ep_pwd_reset_token', wp_hash_password($session_token));
-                update_user_meta($user->ID, '_ep_pwd_reset_token_exp', time() + 600); // 10 minutes
-
-                $reset_session_token = $session_token;
-                $action = 'new_password';
-                $login_success = '✓ Code verified! Please set your new secure password.';
+                $login_error = $res['message'];
+                $action      = !empty($res['restart']) ? 'lostpassword' : 'verify_otp';
             }
+        } else {
+            $login_error = 'Password recovery service is temporarily unavailable.';
+            $action      = 'lostpassword';
         }
     }
 }
@@ -209,47 +163,28 @@ if ($action === 'new_password' && $_SERVER['REQUEST_METHOD'] === 'POST' && isset
     if (!wp_verify_nonce($_POST['ep_new_pass_nonce'], 'ep_new_pass_action')) {
         $login_error = 'Security session expired. Please try again.';
     } else {
-        $u_login = sanitize_text_field($_POST['user_login'] ?? '');
+        $u_email = sanitize_email(trim($_POST['user_email'] ?? ''));
+        $req_id  = sanitize_text_field($_POST['request_id'] ?? '');
         $token   = sanitize_text_field($_POST['reset_token'] ?? '');
         $pass1   = $_POST['new_pass'] ?? '';
         $pass2   = $_POST['confirm_pass'] ?? '';
 
-        $user = get_user_by('login', $u_login);
-        if (!$user) {
-            $user = get_user_by('email', $u_login);
-        }
+        $target_user_email   = $u_email;
+        $reset_request_id    = $req_id;
+        $reset_session_token = $token;
 
-        if (!$user) {
-            $login_error = 'User account could not be resolved.';
-            $action = 'lostpassword';
-        } else {
-            $stored_token_hash = get_user_meta($user->ID, '_ep_pwd_reset_token', true);
-            $token_exp         = intval(get_user_meta($user->ID, '_ep_pwd_reset_token_exp', true));
-
-            if (empty($stored_token_hash) || time() > $token_exp || !wp_check_password($token, $stored_token_hash)) {
-                $login_error = 'Password reset session has expired or is invalid. Please restart.';
-                $action = 'lostpassword';
-            } elseif (empty($pass1) || empty($pass2)) {
-                $login_error = 'Please fill in both password fields.';
-                $target_user_login = $user->user_login;
-                $reset_session_token = $token;
-            } elseif ($pass1 !== $pass2) {
-                $login_error = 'Passwords do not match. Please re-enter.';
-                $target_user_login = $user->user_login;
-                $reset_session_token = $token;
-            } elseif (strlen($pass1) < 8) {
-                $login_error = 'Password must be at least 8 characters long.';
-                $target_user_login = $user->user_login;
-                $reset_session_token = $token;
-            } else {
-                // Update password securely
-                wp_set_password($pass1, $user->ID);
-                delete_user_meta($user->ID, '_ep_pwd_reset_token');
-                delete_user_meta($user->ID, '_ep_pwd_reset_token_exp');
-
-                wp_redirect(home_url('/customer-login/?password_reset=1'));
+        if (class_exists('EventPass_Password_Reset')) {
+            $res = EventPass_Password_Reset::complete_reset($u_email, $token, $req_id, $pass1, $pass2);
+            if ($res['success']) {
+                wp_redirect(add_query_arg(['password_reset' => '1'], $login_page_url));
                 exit;
+            } else {
+                $login_error = $res['message'];
+                $action      = !empty($res['restart']) ? 'lostpassword' : 'new_password';
             }
+        } else {
+            $login_error = 'Password recovery service is temporarily unavailable.';
+            $action      = 'lostpassword';
         }
     }
 }
@@ -349,7 +284,7 @@ get_header();
             <div style="text-align: center; margin-bottom: 2rem;">
                 <span style="font-size: 0.8rem; text-transform: uppercase; color: var(--ep-teal-dark); font-weight: 700;">Account Recovery</span>
                 <h1 style="font-size: 1.85rem; font-weight: 800; color: var(--ep-navy); margin: 0.25rem 0 0.5rem;">Reset Your Password</h1>
-                <p style="color: var(--ep-slate-600); font-size: 0.95rem; margin: 0;">Enter your registered email address or username to receive a secure 6-digit OTP code.</p>
+                <p style="color: var(--ep-slate-600); font-size: 0.95rem; margin: 0;">Enter your registered email address to receive a secure 6-digit OTP code.</p>
             </div>
 
             <?php if (!empty($login_error)) : ?>
@@ -359,12 +294,12 @@ get_header();
                 </div>
             <?php endif; ?>
 
-            <form action="<?php echo esc_url(add_query_arg(['action' => 'lostpassword'], home_url('/customer-login/'))); ?>" method="POST">
+            <form action="<?php echo esc_url(add_query_arg(['action' => 'lostpassword'], $login_page_url)); ?>" method="POST">
                 <?php wp_nonce_field('ep_lostpass_action', 'ep_lostpass_nonce'); ?>
 
                 <div style="margin-bottom: 1.5rem;">
-                    <label style="display: block; font-size: 0.85rem; font-weight: 700; color: var(--ep-slate-800); margin-bottom: 0.4rem;">Registered Email or Username</label>
-                    <input type="text" name="user_login" required placeholder="your.name@example.com" value="<?php echo esc_attr($_POST['user_login'] ?? ''); ?>" style="width: 100%; padding: 0.75rem 1rem; border: 1px solid var(--ep-slate-200); border-radius: var(--ep-radius-md); font-size: 0.95rem;">
+                    <label style="display: block; font-size: 0.85rem; font-weight: 700; color: var(--ep-slate-800); margin-bottom: 0.4rem;">Registered Email Address</label>
+                    <input type="email" name="user_login" required placeholder="your.name@example.com" value="<?php echo esc_attr($_POST['user_login'] ?? ''); ?>" style="width: 100%; padding: 0.75rem 1rem; border: 1px solid var(--ep-slate-200); border-radius: var(--ep-radius-md); font-size: 0.95rem;">
                 </div>
 
                 <button type="submit" class="ep-btn ep-btn-primary ep-btn-lg" style="width: 100%;">
@@ -373,7 +308,7 @@ get_header();
             </form>
 
             <div style="text-align: center; margin-top: 1.75rem; padding-top: 1.25rem; border-top: 1px solid var(--ep-slate-100); font-size: 0.9rem;">
-                <a href="<?php echo esc_url(home_url('/customer-login/')); ?>" style="color: var(--ep-navy); font-weight: 700; text-decoration: none;">&larr; Back to Sign In</a>
+                <a href="<?php echo esc_url($login_page_url); ?>" style="color: var(--ep-navy); font-weight: 700; text-decoration: none;">&larr; Back to Sign In</a>
             </div>
 
         <?php // =========================================================================
@@ -405,9 +340,10 @@ get_header();
 
 
 
-            <form action="<?php echo esc_url(add_query_arg(['action' => 'verify_otp'], home_url('/customer-login/'))); ?>" method="POST">
+            <form action="<?php echo esc_url(add_query_arg(['action' => 'verify_otp'], $login_page_url)); ?>" method="POST">
                 <?php wp_nonce_field('ep_verify_otp_action', 'ep_verify_otp_nonce'); ?>
-                <input type="hidden" name="user_login" value="<?php echo esc_attr($target_user_login); ?>">
+                <input type="hidden" name="user_email" value="<?php echo esc_attr($target_user_email); ?>">
+                <input type="hidden" name="request_id" value="<?php echo esc_attr($reset_request_id); ?>">
 
                 <div style="margin-bottom: 1.75rem; text-align: center;">
                     <label style="display: block; font-size: 0.85rem; font-weight: 700; color: var(--ep-slate-800); margin-bottom: 0.6rem;">Enter 6-Digit OTP</label>
@@ -421,7 +357,7 @@ get_header();
 
             <div style="text-align: center; margin-top: 1.5rem; font-size: 0.9rem; color: #64748B;">
                 Didn't receive the email? 
-                <a href="<?php echo esc_url(home_url('/customer-login/?action=lostpassword')); ?>" style="color: var(--ep-teal-dark); font-weight: 700;">Resend OTP</a>
+                <a href="<?php echo esc_url(add_query_arg(['action' => 'lostpassword'], $login_page_url)); ?>" style="color: var(--ep-teal-dark); font-weight: 700;">Resend OTP</a>
             </div>
 
         <?php // =========================================================================
@@ -451,9 +387,10 @@ get_header();
                 </div>
             <?php endif; ?>
 
-            <form action="<?php echo esc_url(add_query_arg(['action' => 'new_password'], home_url('/customer-login/'))); ?>" method="POST">
+            <form action="<?php echo esc_url(add_query_arg(['action' => 'new_password'], $login_page_url)); ?>" method="POST">
                 <?php wp_nonce_field('ep_new_pass_action', 'ep_new_pass_nonce'); ?>
-                <input type="hidden" name="user_login" value="<?php echo esc_attr($target_user_login); ?>">
+                <input type="hidden" name="user_email" value="<?php echo esc_attr($target_user_email); ?>">
+                <input type="hidden" name="request_id" value="<?php echo esc_attr($reset_request_id); ?>">
                 <input type="hidden" name="reset_token" value="<?php echo esc_attr($reset_session_token); ?>">
 
                 <div style="margin-bottom: 1.25rem;">
@@ -529,7 +466,7 @@ get_header();
                 <div style="margin-bottom: 1.25rem;">
                     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.4rem;">
                         <label style="font-size: 0.85rem; font-weight: 700; color: var(--ep-slate-800);">Password</label>
-                        <a href="<?php echo esc_url(home_url('/customer-login/?action=lostpassword')); ?>" style="font-size: 0.8rem; color: var(--ep-teal-dark);">Forgot password?</a>
+                        <a href="<?php echo esc_url(add_query_arg(['action' => 'lostpassword'], $login_page_url)); ?>" style="font-size: 0.8rem; color: var(--ep-teal-dark);">Forgot password?</a>
                     </div>
                     <input type="password" name="user_password" required placeholder="••••••••••••" style="width: 100%; padding: 0.75rem 1rem; border: 1px solid var(--ep-slate-200); border-radius: var(--ep-radius-md); font-size: 0.95rem;">
                 </div>

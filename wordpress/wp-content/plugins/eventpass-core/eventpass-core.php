@@ -34,6 +34,7 @@ require_once EVENTPASS_CORE_PATH . 'includes/commission-payout.php';
 require_once EVENTPASS_CORE_PATH . 'includes/notifications.php';
 require_once EVENTPASS_CORE_PATH . 'includes/finatic-gateway.php';
 require_once EVENTPASS_CORE_PATH . 'includes/session-security.php';
+require_once EVENTPASS_CORE_PATH . 'includes/password-reset.php';
 
 /**
  * Activation Hook: Register custom roles
