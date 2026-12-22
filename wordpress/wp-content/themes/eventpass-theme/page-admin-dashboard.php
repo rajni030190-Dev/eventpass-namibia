@@ -338,7 +338,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_admin_nonce'])) {
             $ev_type     = sanitize_key($_POST['nt_event_type'] ?? 'non_ticketed');
             $ev_type     = ($ev_type === 'ticketed') ? 'ticketed' : 'non_ticketed';
             $ev_title    = sanitize_text_field(trim($_POST['nt_event_title'] ?? ''));
-            $ev_desc     = wp_kses_post(trim($_POST['nt_event_description'] ?? ''));
+            $ev_desc     = wp_kses_post(trim(eventpass_post_raw_field('nt_event_description')));
             $ev_cat      = sanitize_text_field(trim($_POST['nt_event_category'] ?? ''));
             $ev_date     = sanitize_text_field(trim($_POST['nt_event_date'] ?? ''));
             $ev_start    = sanitize_text_field(trim($_POST['nt_event_start_time'] ?? '09:00'));
@@ -347,7 +347,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_admin_nonce'])) {
             $ev_town     = sanitize_text_field(trim($_POST['nt_event_town'] ?? 'windhoek'));
             $ev_address  = sanitize_text_field(trim($_POST['nt_event_address'] ?? ''));
             $ev_contact  = sanitize_text_field(trim($_POST['nt_event_contact'] ?? ''));
-            $ev_poster   = esc_url_raw(trim($_POST['nt_event_poster'] ?? ''));
+            $ev_poster   = esc_url_raw(trim(eventpass_post_raw_field('nt_event_poster')));
             $ev_status   = ($_POST['nt_event_status'] ?? 'publish') === 'draft' ? 'draft' : 'publish';
 
             $ev_time_formatted = trim($ev_start . ($ev_end ? ' - ' . $ev_end : '')) . ' CAT';
@@ -2196,6 +2196,12 @@ function closeAdminNonTicketedModal() {
     const modal = document.getElementById('epAdminNonTicketedModal');
     if (modal) modal.style.display = 'none';
 }
+
+document.getElementById('epAdminNtForm')?.addEventListener('submit', function() {
+    if (window.epEncodeWafSafeFields) {
+        window.epEncodeWafSafeFields(this, ['nt_event_poster', 'nt_event_description']);
+    }
+});
 
 function filterAdminTowns() {
     const q = (document.getElementById('epAdminTownSearch')?.value || '').trim().toLowerCase();

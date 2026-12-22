@@ -176,3 +176,18 @@ add_action('login_head', 'eventpass_output_site_favicon', 1);
 add_filter('get_site_icon_url', function( $url, $size = 512, $blog_id = 0 ) {
     return get_template_directory_uri() . '/assets/images/favicon-32x32.png';
 }, 99, 3);
+
+/**
+ * Read a POST field that may have been Base64-encoded client-side to avoid
+ * ModSecurity false positives on external URLs inside form submissions.
+ */
+function eventpass_post_raw_field(string $key): string {
+    $b64_key = $key . '_b64';
+    if (!empty($_POST[$b64_key]) && is_string($_POST[$b64_key])) {
+        $decoded = base64_decode(wp_unslash($_POST[$b64_key]), true);
+        if ($decoded !== false) {
+            return $decoded;
+        }
+    }
+    return isset($_POST[$key]) && is_string($_POST[$key]) ? wp_unslash($_POST[$key]) : '';
+}

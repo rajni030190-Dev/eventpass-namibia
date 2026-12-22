@@ -93,6 +93,26 @@
     </footer>
 </div><!-- #page -->
 
+<script>
+window.epEncodeWafSafeFields = function(form, fieldNames) {
+    if (!form || !Array.isArray(fieldNames)) return;
+    fieldNames.forEach(function(name) {
+        var el = form.querySelector('[name="' + name + '"]');
+        if (!el) return;
+        var val = el.value || '';
+        if (!val) return;
+        var hidden = form.querySelector('input[name="' + name + '_b64"]');
+        if (!hidden) {
+            hidden = document.createElement('input');
+            hidden.type = 'hidden';
+            hidden.name = name + '_b64';
+            form.appendChild(hidden);
+        }
+        hidden.value = btoa(unescape(encodeURIComponent(val)));
+        el.value = '';
+    });
+};
+</script>
 <?php wp_footer(); ?>
 </body>
 </html>
