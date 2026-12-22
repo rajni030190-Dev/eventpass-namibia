@@ -26,6 +26,7 @@ $selected_loc   = isset($_GET['location']) ? sanitize_text_field(trim($_GET['loc
 $selected_date  = isset($_GET['event_date']) ? sanitize_text_field(trim($_GET['event_date'])) : '';
 $selected_price = isset($_GET['price']) ? sanitize_text_field(trim($_GET['price'])) : '';
 $selected_type  = isset($_GET['event_type']) ? sanitize_key(trim($_GET['event_type'])) : '';
+$sort_order     = (isset($_GET['sort']) && strtoupper(trim($_GET['sort'])) === 'DESC') ? 'DESC' : 'ASC';
 $paged          = (get_query_var('paged')) ? get_query_var('paged') : (isset($_GET['paged']) ? max(1, intval($_GET['paged'])) : 1);
 
 $explore_towns = function_exists('eventpass_get_namibian_towns') ? eventpass_get_namibian_towns() : [
@@ -137,7 +138,19 @@ if (!empty($meta_query)) {
     $query_args['meta_query'] = $meta_query;
 }
 
+$ep_sort_clauses_filter = function ($clauses) use ($sort_order) {
+    global $wpdb;
+    $clauses['join'] .= " LEFT JOIN {$wpdb->postmeta} AS ep_sort_meta ON ({$wpdb->posts}.ID = ep_sort_meta.post_id AND ep_sort_meta.meta_key = '_ep_event_date')";
+    if (empty($clauses['groupby'])) {
+        $clauses['groupby'] = "{$wpdb->posts}.ID";
+    }
+    $clauses['orderby'] = "CASE WHEN COALESCE(ep_sort_meta.meta_value, '') = '' THEN 1 ELSE 0 END ASC, ep_sort_meta.meta_value {$sort_order}, {$wpdb->posts}.post_date {$sort_order}";
+    return $clauses;
+};
+
+add_filter('posts_clauses', $ep_sort_clauses_filter);
 $events_query = new WP_Query($query_args);
+remove_filter('posts_clauses', $ep_sort_clauses_filter);
 ?>
 
 <!-- Banner Section -->
@@ -209,6 +222,14 @@ $events_query = new WP_Query($query_args);
             </div>
 
             <div>
+                <label style="display: block; font-size: 0.8rem; font-weight: 700; text-transform: uppercase; color: var(--ep-slate-600); margin-bottom: 0.4rem;">Sort by Date</label>
+                <select name="sort" style="width: 100%; padding: 0.7rem 0.9rem; border: 1px solid var(--ep-slate-200); border-radius: var(--ep-radius-md); font-size: 0.95rem; background: #fff;">
+                    <option value="ASC" <?php selected($sort_order, 'ASC'); ?>>Event Date (Ascending)</option>
+                    <option value="DESC" <?php selected($sort_order, 'DESC'); ?>>Event Date (Descending)</option>
+                </select>
+            </div>
+
+            <div>
                 <button type="submit" class="ep-btn ep-btn-primary" style="width: 100%; height: 44px; justify-content: center;">
                     <span>Filter</span>
                 </button>
@@ -227,7 +248,7 @@ $events_query = new WP_Query($query_args);
                 in <span style="color: var(--ep-teal-dark); font-weight: 800;"><?php echo esc_html(ucfirst($selected_loc)); ?></span>
             <?php endif; ?>
         </span>
-        <?php if (!empty($selected_cat) || !empty($selected_loc) || !empty($search_query) || !empty($selected_price) || !empty($selected_date) || !empty($selected_type)) : ?>
+        <?php if (!empty($selected_cat) || !empty($selected_loc) || !empty($search_query) || !empty($selected_price) || !empty($selected_date) || !empty($selected_type) || $sort_order === 'DESC') : ?>
             <a href="<?php echo esc_url(home_url('/explore-events')); ?>" style="font-size: 0.85rem; color: var(--ep-teal-dark); font-weight: 700; text-decoration: underline;">Reset All Filters</a>
         <?php endif; ?>
     </div>
