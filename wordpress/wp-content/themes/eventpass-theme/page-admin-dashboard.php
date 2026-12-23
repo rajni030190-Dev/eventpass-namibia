@@ -338,7 +338,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_admin_nonce'])) {
             $ev_type     = sanitize_key($_POST['nt_event_type'] ?? 'non_ticketed');
             $ev_type     = ($ev_type === 'ticketed') ? 'ticketed' : 'non_ticketed';
             $ev_title    = sanitize_text_field(trim($_POST['nt_event_title'] ?? ''));
-            $ev_desc     = wp_kses_post(trim(eventpass_post_raw_field('nt_event_description')));
+            $ev_desc     = wp_kses_post(trim($_POST['nt_event_description'] ?? ''));
             $ev_cat      = sanitize_text_field(trim($_POST['nt_event_category'] ?? ''));
             $ev_date     = sanitize_text_field(trim($_POST['nt_event_date'] ?? ''));
             $ev_start    = sanitize_text_field(trim($_POST['nt_event_start_time'] ?? '09:00'));
@@ -347,7 +347,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_admin_nonce'])) {
             $ev_town     = sanitize_text_field(trim($_POST['nt_event_town'] ?? 'windhoek'));
             $ev_address  = sanitize_text_field(trim($_POST['nt_event_address'] ?? ''));
             $ev_contact  = sanitize_text_field(trim($_POST['nt_event_contact'] ?? ''));
-            $ev_poster   = esc_url_raw(trim(eventpass_post_raw_field('nt_event_poster')));
+            $ev_poster   = esc_url_raw(trim($_POST['nt_event_poster'] ?? ''));
             $ev_status   = ($_POST['nt_event_status'] ?? 'publish') === 'draft' ? 'draft' : 'publish';
 
             $ev_time_formatted = trim($ev_start . ($ev_end ? ' - ' . $ev_end : '')) . ' CAT';
@@ -872,7 +872,7 @@ get_header();
     <div style="display: flex; flex-direction: column; gap: 3rem;">
 
         <!-- 1. Event Approval Queue -->
-        <div style="background: #fff; border: 1px solid var(--ep-slate-200); border-radius: 16px; overflow: hidden; box-shadow: var(--ep-shadow-sm);">
+        <div id="ep-pending-events" style="background: #fff; border: 1px solid var(--ep-slate-200); border-radius: 16px; overflow: hidden; box-shadow: var(--ep-shadow-sm);">
             <div style="padding: 1.5rem 2rem; background: var(--ep-navy-deep); color: #fff; display: flex; justify-content: space-between; align-items: center;">
                 <div>
                     <h2 style="font-size: 1.3rem; font-weight: 800; margin: 0 0 0.25rem 0;">Pending Event Approvals (<?php echo count($pending_events); ?>)</h2>
@@ -2196,12 +2196,6 @@ function closeAdminNonTicketedModal() {
     const modal = document.getElementById('epAdminNonTicketedModal');
     if (modal) modal.style.display = 'none';
 }
-
-document.getElementById('epAdminNtForm')?.addEventListener('submit', function() {
-    if (window.epEncodeWafSafeFields) {
-        window.epEncodeWafSafeFields(this, ['nt_event_poster', 'nt_event_description']);
-    }
-});
 
 function filterAdminTowns() {
     const q = (document.getElementById('epAdminTownSearch')?.value || '').trim().toLowerCase();

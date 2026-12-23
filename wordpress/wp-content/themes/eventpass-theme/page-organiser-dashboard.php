@@ -168,9 +168,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_create_event_nonce
         $town        = sanitize_text_field($_POST['event_town'] ?? 'windhoek');
         $venue       = sanitize_text_field($_POST['event_venue'] ?? '');
         $date        = sanitize_text_field($_POST['event_date'] ?? '');
-        $desc        = wp_kses_post(eventpass_post_raw_field('event_description'));
-        $image       = esc_url_raw(eventpass_post_raw_field('event_image'));
-        $poster      = esc_url_raw(eventpass_post_raw_field('event_poster'));
+        $desc        = wp_kses_post($_POST['event_description'] ?? '');
+        $image       = esc_url_raw($_POST['event_image'] ?? '');
+        $poster      = esc_url_raw($_POST['event_poster'] ?? '');
         if (empty($image)) {
             $image = !empty($poster) ? $poster : get_template_directory_uri() . '/assets/images/hero/concert-lights.jpg';
         }
@@ -179,7 +179,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_create_event_nonce
         }
 
         // SOW 4.1: Parse Gallery Images
-        $gallery_raw = sanitize_textarea_field(eventpass_post_raw_field('event_gallery'));
+        $gallery_raw = sanitize_textarea_field($_POST['event_gallery'] ?? '');
         $gallery_urls = [];
         if (!empty($gallery_raw)) {
             $glines = preg_split('/[\r\n,]+/', $gallery_raw);
@@ -384,6 +384,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_create_event_nonce
                 update_post_meta($new_event_id, '_ep_event_terms', $event_terms);
                 update_post_meta($new_event_id, '_ep_event_refund_policy', $event_refund_policy);
 
+                if (class_exists('EventPass_Notification_Engine')) {
+                    EventPass_Notification_Engine::notify_admin_event_submitted($new_event_id);
+                }
+
                 $flash_msg  = 'Event submitted successfully! It is now in Pending status awaiting Admin review and approval before going live.';
                 $flash_type = 'success';
             } else {
@@ -413,11 +417,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_edit_event_nonce']
         $town        = sanitize_text_field($_POST['edit_event_town'] ?? 'windhoek');
         $venue       = sanitize_text_field($_POST['edit_event_venue'] ?? '');
         $date        = sanitize_text_field($_POST['edit_event_date'] ?? '');
-        $desc        = wp_kses_post(eventpass_post_raw_field('edit_event_description'));
+        $desc        = wp_kses_post($_POST['edit_event_description'] ?? '');
 
         // SOW 4.1: Poster & Gallery Updates for Edit
-        $edit_poster      = esc_url_raw(eventpass_post_raw_field('edit_event_poster'));
-        $edit_gallery_raw = sanitize_textarea_field(eventpass_post_raw_field('edit_event_gallery'));
+        $edit_poster      = esc_url_raw($_POST['edit_event_poster'] ?? '');
+        $edit_gallery_raw = sanitize_textarea_field($_POST['edit_event_gallery'] ?? '');
         $edit_gallery_urls = [];
         if (!empty($edit_gallery_raw)) {
             $split = preg_split('/[\r\n,]+/', $edit_gallery_raw);
@@ -2217,18 +2221,6 @@ function downloadOrganiserRosterCSV() {
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
 }
-
-document.getElementById('epCreateEventForm')?.addEventListener('submit', function() {
-    if (window.epEncodeWafSafeFields) {
-        window.epEncodeWafSafeFields(this, ['event_poster', 'event_image', 'event_gallery', 'event_description']);
-    }
-});
-
-document.getElementById('epEditEventForm')?.addEventListener('submit', function() {
-    if (window.epEncodeWafSafeFields) {
-        window.epEncodeWafSafeFields(this, ['edit_event_poster', 'edit_event_gallery', 'edit_event_description']);
-    }
-});
 </script>
 
 <?php

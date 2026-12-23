@@ -719,6 +719,131 @@ HTML;
     }
 
     /**
+     * Notify platform administrator (email + in-system notification) when an organiser submits a new event for approval.
+     */
+    public static function notify_admin_event_submitted($event_id) {
+        $event = get_post($event_id);
+        if (!$event || $event->post_type !== 'ep_event' || $event->post_status !== 'pending') {
+            return false;
+        }
+
+        // Prevent duplicate notifications for the same submission
+        if (get_post_meta($event_id, '_ep_admin_submission_notified', true)) {
+            return false;
+        }
+        update_post_meta($event_id, '_ep_admin_submission_notified', 1);
+
+        $author         = get_userdata($event->post_author);
+        $organiser_name = $author ? ($author->display_name ?: $author->user_login) : (get_post_meta($event_id, '_ep_event_organiser', true) ?: 'Event Organiser');
+        $organiser_mail = $author ? $author->user_email : '';
+        $event_title    = $event->post_title;
+        $event_date     = get_post_meta($event_id, '_ep_event_date', true) ?: 'TBD';
+        $event_time     = get_post_meta($event_id, '_ep_event_time', true) ?: '';
+        $event_venue    = get_post_meta($event_id, '_ep_event_venue', true) ?: 'TBD';
+        $event_town     = get_post_meta($event_id, '_ep_event_town', true) ?: '';
+        $review_url     = home_url('/admin-dashboard/#ep-pending-events');
+
+        // 1. Record in-system Admin Dashboard notification
+        self::add_admin_notification([
+            'id'         => 'evt_' . intval($event_id) . '_' . time(),
+            'type'       => 'event_pending',
+            'event_id'   => intval($event_id),
+            'title'      => 'New Event Pending Approval',
+            'message'    => sprintf('%s submitted "%s" for approval.', $organiser_name, $event_title),
+            'meta'       => trim($event_date . ($event_town ? ' • ' . ucwords(str_replace('-', ' ', $event_town)) : '')),
+            'url'        => $review_url,
+            'created_at' => current_time('mysql'),
+            'read'       => false,
+        ]);
+
+        // 2. Send email alert to admin@eventpass.com.na
+        $admin_email = 'admin@eventpass.com.na';
+        $subject     = "New Event Pending Approval: {$event_title} - EventPass Namibia";
+
+        $e_title = esc_html($event_title);
+        $e_org   = esc_html($organiser_name . ($organiser_mail ? " ({$organiser_mail})" : ''));
+        $e_date  = esc_html(trim($event_date . ($event_time ? " at {$event_time}" : '')));
+        $e_loc   = esc_html(trim($event_venue . ($event_town ? ', ' . ucwords(str_replace('-', ' ', $event_town)) : '')));
+        $e_url   = esc_url($review_url);
+
+        $body = <<<HTML
+<p>Hello Administrator,</p>
+<p>A new event has been submitted by an organiser and is awaiting your review and approval:</p>
+<div style="background:#F8FAFC; border:1px solid #CBD5E1; border-radius:8px; padding:16px; margin:16px 0;">
+    <p style="margin:4px 0;"><strong>Event Title:</strong> {$e_title}</p>
+    <p style="margin:4px 0;"><strong>Submitted By:</strong> {$e_org}</p>
+    <p style="margin:4px 0;"><strong>Event Date:</strong> {$e_date}</p>
+    <p style="margin:4px 0;"><strong>Venue &amp; Town:</strong> {$e_loc}</p>
+</div>
+<p style="text-align:center; margin:24px 0;">
+    <a href="{$e_url}" style="background-color:#0B1B3D; color:#ffffff; padding:12px 24px; border-radius:6px; text-decoration:none; font-weight:700; display:inline-block;">
+        Review &amp; Approve Event
+    </a>
+</p>
+HTML;
+
+        return self::send_email($admin_email, $subject, $body, 'admin_event_submitted');
+    }
+
+    /**
+     * Store an in-system notification for the Admin Dashboard (capped at latest 30 items).
+     */
+    public static function add_admin_notification($item) {
+        $items = get_option('ep_admin_notifications', []);
+        if (!is_array($items)) {
+            $items = [];
+        }
+        array_unshift($items, $item);
+        if (count($items) > 30) {
+            $items = array_slice($items, 0, 30);
+        }
+        update_option('ep_admin_notifications', $items, false);
+        return $item;
+    }
+
+    /**
+     * Fetch in-system Admin Dashboard notifications (newest first).
+     */
+    public static function get_admin_notifications() {
+        $items = get_option('ep_admin_notifications', []);
+        return is_array($items) ? $items : [];
+    }
+
+    /**
+     * Count unread Admin Dashboard notifications.
+     */
+    public static function get_unread_admin_notification_count() {
+        $count = 0;
+        foreach (self::get_admin_notifications() as $item) {
+            if (empty($item['read'])) {
+                $count++;
+            }
+        }
+        return $count;
+    }
+
+    /**
+     * Mark one or all Admin Dashboard notifications as read.
+     */
+    public static function mark_admin_notifications_read($notif_id = '') {
+        $items = self::get_admin_notifications();
+        $changed = false;
+        foreach ($items as &$item) {
+            if ($notif_id === '' || (isset($item['id']) && $item['id'] === $notif_id)) {
+                if (empty($item['read'])) {
+                    $item['read'] = true;
+                    $changed = true;
+                }
+            }
+        }
+        unset($item);
+        if ($changed) {
+            update_option('ep_admin_notifications', $items, false);
+        }
+        return self::get_unread_admin_notification_count();
+    }
+
+    /**
      * Hook Handlers
      */
     public static function handle_post_transition($new_status, $old_status, $post) {
@@ -727,6 +852,17 @@ HTML;
         }
     }
 }
+
+// AJAX: Mark Admin Dashboard in-system notifications as read
+add_action('wp_ajax_ep_admin_mark_notifications_read', function () {
+    if (!current_user_can('manage_options')) {
+        wp_send_json_error(['message' => 'Unauthorized'], 403);
+    }
+    check_ajax_referer('ep_admin_notif_nonce', 'nonce');
+    $notif_id = sanitize_text_field($_POST['notif_id'] ?? '');
+    $unread   = EventPass_Notification_Engine::mark_admin_notifications_read($notif_id);
+    wp_send_json_success(['unread' => $unread]);
+});
 
 // -----------------------------------------------------------------------------
 // Action Hooks Registration

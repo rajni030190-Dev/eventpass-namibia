@@ -125,6 +125,135 @@
                     <span>Organiser Hub</span>
                 </a>
                 <?php endif; ?>
+                <?php if ($hdr_is_admin) :
+                    $ep_admin_notifs  = class_exists('EventPass_Notification_Engine') ? EventPass_Notification_Engine::get_admin_notifications() : [];
+                    $ep_unread_notifs = class_exists('EventPass_Notification_Engine') ? EventPass_Notification_Engine::get_unread_admin_notification_count() : 0;
+                    $ep_notif_nonce   = wp_create_nonce('ep_admin_notif_nonce');
+                ?>
+                <div style="position: relative;" id="epAdminNotifWrap">
+                    <button type="button" id="epAdminNotifBtn" onclick="toggleAdminNotifications(event)" aria-label="Admin Notifications" style="position: relative; width: 38px; height: 38px; border-radius: 10px; background: #F1F5F9; border: 1px solid var(--ep-slate-200); color: var(--ep-navy); display: inline-flex; align-items: center; justify-content: center; cursor: pointer;">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 22c1.1 0 2-.9 2-2h-4c0 1.1.9 2 2 2zm6-6v-5c0-3.07-1.63-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68C7.64 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z"/></svg>
+                        <span id="epAdminNotifBadge" style="<?php echo $ep_unread_notifs > 0 ? 'display:inline-flex;' : 'display:none;'; ?> position: absolute; top: -6px; right: -6px; min-width: 19px; height: 19px; padding: 0 5px; border-radius: 999px; background: #E11D48; color: #fff; font-size: 0.7rem; font-weight: 800; align-items: center; justify-content: center; box-shadow: 0 2px 6px rgba(225,29,72,0.4);">
+                            <?php echo intval($ep_unread_notifs); ?>
+                        </span>
+                    </button>
+                    <div id="epAdminNotifDropdown" style="display: none; position: absolute; right: 0; top: 46px; width: min(360px, 88vw); background: #fff; color: var(--ep-navy); border-radius: 12px; box-shadow: 0 20px 45px rgba(6,14,32,0.22); border: 1px solid var(--ep-slate-200); z-index: 9999; overflow: hidden; text-align: left;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; padding: 0.9rem 1.1rem; border-bottom: 1px solid var(--ep-slate-200); background: #F8FAFC;">
+                            <div style="display: flex; align-items: center; gap: 0.5rem;">
+                                <strong style="font-size: 0.95rem; color: var(--ep-navy);">Notifications</strong>
+                                <span id="epAdminNotifHeaderCount" style="<?php echo $ep_unread_notifs > 0 ? 'display:inline-flex;' : 'display:none;'; ?> background: #E11D48; color: #fff; font-size: 0.72rem; font-weight: 800; padding: 2px 7px; border-radius: 6px;">
+                                    <?php echo intval($ep_unread_notifs); ?>
+                                </span>
+                            </div>
+                            <button type="button" onclick="markAllAdminNotificationsRead()" style="background: none; border: none; color: #E11D48; font-weight: 700; font-size: 0.8rem; cursor: pointer; padding: 0;">Mark All As Read</button>
+                        </div>
+                        <div style="max-height: 320px; overflow-y: auto;">
+                            <?php if (empty($ep_admin_notifs)) : ?>
+                                <div style="padding: 1.5rem 1.1rem; text-align: center; color: #64748B; font-size: 0.88rem;">
+                                    You're all caught up! No new notifications.
+                                </div>
+                            <?php else : ?>
+                                <?php foreach ($ep_admin_notifs as $n_item) :
+                                    $is_unread = empty($n_item['read']);
+                                    $n_id      = $n_item['id'] ?? '';
+                                ?>
+                                    <a href="<?php echo esc_url($n_item['url'] ?? home_url('/admin-dashboard/#ep-pending-events')); ?>"
+                                       onclick="markOneAdminNotificationRead('<?php echo esc_js($n_id); ?>', this)"
+                                       class="ep-admin-notif-item"
+                                       style="display: block; padding: 0.85rem 1.1rem; border-bottom: 1px solid #F1F5F9; text-decoration: none; color: inherit; background: <?php echo $is_unread ? '#FFF1F2' : '#ffffff'; ?>;">
+                                        <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 0.5rem;">
+                                            <strong style="font-size: 0.85rem; color: var(--ep-navy);"><?php echo esc_html($n_item['title'] ?? 'Notification'); ?></strong>
+                                            <?php if ($is_unread) : ?>
+                                                <span class="ep-notif-dot" style="width: 8px; height: 8px; border-radius: 50%; background: #E11D48; flex-shrink: 0; margin-top: 5px;"></span>
+                                            <?php endif; ?>
+                                        </div>
+                                        <div style="font-size: 0.82rem; color: #475569; margin-top: 0.25rem; line-height: 1.4;">
+                                            <?php echo esc_html($n_item['message'] ?? ''); ?>
+                                        </div>
+                                        <div style="font-size: 0.74rem; color: #94A3B8; margin-top: 0.3rem;">
+                                            <?php echo esc_html($n_item['created_at'] ?? ''); ?>
+                                        </div>
+                                    </a>
+                                <?php endforeach; ?>
+                            <?php endif; ?>
+                        </div>
+                    </div>
+                </div>
+                <script>
+                function toggleAdminNotifications(e) {
+                    if (e) e.stopPropagation();
+                    const dd = document.getElementById('epAdminNotifDropdown');
+                    if (!dd) return;
+                    dd.style.display = (dd.style.display === 'none' || !dd.style.display) ? 'block' : 'none';
+                }
+                function updateAdminNotifBadges(unread) {
+                    const badge = document.getElementById('epAdminNotifBadge');
+                    const hdrCount = document.getElementById('epAdminNotifHeaderCount');
+                    [badge, hdrCount].forEach(el => {
+                        if (!el) return;
+                        if (unread > 0) {
+                            el.textContent = unread;
+                            el.style.display = 'inline-flex';
+                        } else {
+                            el.style.display = 'none';
+                        }
+                    });
+                }
+                function markAllAdminNotificationsRead() {
+                    const body = new URLSearchParams({
+                        action: 'ep_admin_mark_notifications_read',
+                        nonce: '<?php echo esc_js($ep_notif_nonce); ?>',
+                        notif_id: ''
+                    });
+                    fetch('<?php echo esc_url(admin_url('admin-ajax.php')); ?>', {
+                        method: 'POST',
+                        credentials: 'same-origin',
+                        headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
+                        body: body.toString()
+                    }).then(r => r.json()).then(res => {
+                        if (res && res.success) {
+                            updateAdminNotifBadges(res.data ? res.data.unread : 0);
+                            document.querySelectorAll('.ep-admin-notif-item').forEach(item => {
+                                item.style.background = '#ffffff';
+                                const dot = item.querySelector('.ep-notif-dot');
+                                if (dot) dot.remove();
+                            });
+                        }
+                    }).catch(() => {});
+                }
+                function markOneAdminNotificationRead(notifId, el) {
+                    if (el) {
+                        el.style.background = '#ffffff';
+                        const dot = el.querySelector('.ep-notif-dot');
+                        if (dot) dot.remove();
+                    }
+                    const dd = document.getElementById('epAdminNotifDropdown');
+                    if (dd) dd.style.display = 'none';
+                    const body = new URLSearchParams({
+                        action: 'ep_admin_mark_notifications_read',
+                        nonce: '<?php echo esc_js($ep_notif_nonce); ?>',
+                        notif_id: notifId || ''
+                    });
+                    fetch('<?php echo esc_url(admin_url('admin-ajax.php')); ?>', {
+                        method: 'POST',
+                        credentials: 'same-origin',
+                        headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
+                        body: body.toString()
+                    }).then(r => r.json()).then(res => {
+                        if (res && res.success) {
+                            updateAdminNotifBadges(res.data ? res.data.unread : 0);
+                        }
+                    }).catch(() => {});
+                }
+                document.addEventListener('click', function(e) {
+                    const wrap = document.getElementById('epAdminNotifWrap');
+                    const dd = document.getElementById('epAdminNotifDropdown');
+                    if (wrap && dd && !wrap.contains(e.target)) {
+                        dd.style.display = 'none';
+                    }
+                });
+                </script>
+                <?php endif; ?>
             </div>
 
             <!-- Mobile Hamburger Toggle Button (Shown on mobile/tablet) -->
