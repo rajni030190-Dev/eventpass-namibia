@@ -213,6 +213,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_create_event_nonce
         if (empty($event_title) || empty($category) || empty($venue) || empty($date)) {
             $flash_msg  = 'Please complete all required event fields (Title, Category, Venue, Date).';
             $flash_type = 'error';
+        } elseif (function_exists('eventpass_validate_event_date') && is_wp_error($date_chk = eventpass_validate_event_date($date, false))) {
+            $flash_msg  = $date_chk->get_error_message();
+            $flash_type = 'error';
         } else {
             // Build structured ticket tiers (Dynamic SOW categories: General, Early Bird, VIP, VVIP, Student, Group, Complimentary)
             $tiers = [];
@@ -454,8 +457,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_edit_event_nonce']
             $time = 'Gates: 16:00 | Starts: 18:00 - 02:00 CAT';
         }
 
+        $existing_ev_date = get_post_meta($edit_event_id, '_ep_event_date', true);
         if (empty($event_title) || empty($category) || empty($venue) || empty($date)) {
             $flash_msg  = 'Please complete all required fields (Title, Category, Venue, Date).';
+            $flash_type = 'error';
+        } elseif ($date !== $existing_ev_date && function_exists('eventpass_validate_event_date') && is_wp_error($date_chk = eventpass_validate_event_date($date, false))) {
+            $flash_msg  = $date_chk->get_error_message();
             $flash_type = 'error';
         } else {
             wp_update_post([
@@ -1219,7 +1226,7 @@ get_header();
                 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
                     <div>
                         <label style="display: block; font-size: 0.85rem; font-weight: 700; color: var(--ep-navy); margin-bottom: 0.4rem;">Event Date *</label>
-                        <input type="date" name="event_date" required value="2026-12-15" style="width: 100%; padding: 0.8rem 1rem; border: 1px solid var(--ep-slate-200); border-radius: 10px; font-size: 0.95rem;">
+                        <input type="date" name="event_date" required min="<?php echo esc_attr(current_time('Y-m-d')); ?>" value="<?php echo esc_attr(current_time('Y-m-d')); ?>" style="width: 100%; padding: 0.8rem 1rem; border: 1px solid var(--ep-slate-200); border-radius: 10px; font-size: 0.95rem;">
                     </div>
                     <div>
                         <label style="display: block; font-size: 0.85rem; font-weight: 700; color: var(--ep-navy); margin-bottom: 0.4rem;">Event Venue *</label>
@@ -1438,7 +1445,7 @@ get_header();
                 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
                     <div>
                         <label style="display: block; font-size: 0.85rem; font-weight: 700; color: var(--ep-navy); margin-bottom: 0.4rem;">Event Date *</label>
-                        <input type="date" name="edit_event_date" id="edit_event_date" required style="width: 100%; padding: 0.8rem 1rem; border: 1px solid var(--ep-slate-200); border-radius: 10px; font-size: 0.95rem;">
+                        <input type="date" name="edit_event_date" id="edit_event_date" min="<?php echo esc_attr(current_time('Y-m-d')); ?>" required style="width: 100%; padding: 0.8rem 1rem; border: 1px solid var(--ep-slate-200); border-radius: 10px; font-size: 0.95rem;">
                     </div>
                     <div>
                         <label style="display: block; font-size: 0.85rem; font-weight: 700; color: var(--ep-navy); margin-bottom: 0.4rem;">Event Venue *</label>

@@ -352,8 +352,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_admin_nonce'])) {
 
             $ev_time_formatted = trim($ev_start . ($ev_end ? ' - ' . $ev_end : '')) . ' CAT';
 
+            $existing_nt_date = $is_edit ? get_post_meta($target_id, '_ep_event_date', true) : '';
             if (empty($ev_title) || empty($ev_cat) || empty($ev_date) || empty($ev_venue) || empty($ev_town)) {
                 $action_msg  = 'Please fill in all mandatory event fields (Title, Category, Date, Venue, Town).';
+                $action_type = 'error';
+            } elseif ((!$is_edit || $ev_date !== $existing_nt_date) && function_exists('eventpass_validate_event_date') && is_wp_error($nt_date_chk = eventpass_validate_event_date($ev_date, false))) {
+                $action_msg  = $nt_date_chk->get_error_message();
                 $action_type = 'error';
             } elseif ($is_edit && ($target_id <= 0 || get_post_type($target_id) !== 'ep_event')) {
                 $action_msg  = 'Invalid event selected for editing.';
@@ -2094,7 +2098,7 @@ function toggleRefundType(type) {
                 <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1rem;">
                     <div>
                         <label style="display: block; font-size: 0.82rem; font-weight: 700; color: var(--ep-navy); margin-bottom: 0.35rem;">Event Date *</label>
-                        <input type="date" name="nt_event_date" id="nt_event_date" required style="width: 100%; padding: 0.7rem 0.9rem; border: 1px solid var(--ep-slate-200); border-radius: 8px; font-size: 0.92rem;">
+                        <input type="date" name="nt_event_date" id="nt_event_date" min="<?php echo esc_attr(current_time('Y-m-d')); ?>" required style="width: 100%; padding: 0.7rem 0.9rem; border: 1px solid var(--ep-slate-200); border-radius: 8px; font-size: 0.92rem;">
                     </div>
                     <div>
                         <label style="display: block; font-size: 0.82rem; font-weight: 700; color: var(--ep-navy); margin-bottom: 0.35rem;">Start Time *</label>

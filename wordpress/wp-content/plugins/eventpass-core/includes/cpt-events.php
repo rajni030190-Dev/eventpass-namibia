@@ -430,3 +430,24 @@ function eventpass_get_event_booking_availability(int $event_id): array {
 
     return ['allowed' => true, 'code' => 'open', 'message' => ''];
 }
+
+/**
+ * Validate event date format (YYYY-MM-DD) and prevent past dates when creating/rescheduling events.
+ */
+function eventpass_validate_event_date($date_str, $allow_past = false) {
+    $date_str = trim((string) $date_str);
+    if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $date_str, $m)) {
+        return new WP_Error('invalid_event_date', 'Please enter a valid event date (YYYY-MM-DD).');
+    }
+    if (!checkdate((int) $m[2], (int) $m[3], (int) $m[1])) {
+        return new WP_Error('invalid_event_date', 'The selected event date is not a valid calendar date.');
+    }
+    $today = current_time('Y-m-d');
+    if (!$allow_past && $date_str < $today) {
+        return new WP_Error(
+            'past_event_date',
+            sprintf('Event date cannot be in the past. Please choose today (%s) or a future date.', $today)
+        );
+    }
+    return true;
+}

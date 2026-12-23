@@ -395,6 +395,7 @@ $db_categories = function_exists('eventpass_get_event_categories') ? eventpass_g
 
         <div class="ep-event-grid">
             <?php
+            $today_date = current_time('Y-m-d');
             $upcoming_query = new WP_Query([
                 'post_type'      => 'ep_event',
                 'post_status'    => 'publish',
@@ -402,6 +403,14 @@ $db_categories = function_exists('eventpass_get_event_categories') ? eventpass_g
                 'orderby'        => 'meta_value',
                 'meta_key'       => '_ep_event_date',
                 'order'          => 'ASC',
+                'meta_query'     => [
+                    [
+                        'key'     => '_ep_event_date',
+                        'value'   => $today_date,
+                        'compare' => '>=',
+                        'type'    => 'DATE',
+                    ],
+                ],
             ]);
 
             if ($upcoming_query->have_posts()) :
