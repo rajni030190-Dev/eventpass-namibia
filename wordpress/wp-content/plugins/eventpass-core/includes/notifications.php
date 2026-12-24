@@ -719,6 +719,77 @@ HTML;
     }
 
     /**
+     * Notify Admin when a customer submits an EFT payment reference for verification.
+     * Failures are caught safely so customer EFT submission is never interrupted.
+     */
+    public static function notify_admin_eft_proof_submitted($order_id) {
+        try {
+            $order_id = intval($order_id);
+            $order    = get_post($order_id);
+            if (!$order || $order->post_type !== 'ep_order') {
+                return false;
+            }
+
+            $customer_name  = get_post_meta($order_id, '_ep_order_customer_name', true) ?: 'Valued Attendee';
+            $customer_email = get_post_meta($order_id, '_ep_order_customer_email', true) ?: '';
+            $booking_ref    = get_post_meta($order_id, '_ep_order_number', true) ?: ('EP-' . $order_id);
+            $event_id       = intval(get_post_meta($order_id, '_ep_order_event_id', true));
+            $event_name     = $event_id ? get_the_title($event_id) : 'EventPass Namibia Event';
+            $payment_ref    = get_post_meta($order_id, '_ep_eft_customer_ref', true) ?: 'N/A';
+            $payment_note   = get_post_meta($order_id, '_ep_eft_customer_note', true) ?: '';
+            $amount         = floatval(get_post_meta($order_id, '_ep_order_total', true));
+            $amount_fmt     = number_format($amount, 2);
+            $admin_url      = home_url('/admin-dashboard/');
+
+            self::add_admin_notification([
+                'id'         => 'eft_' . $order_id . '_' . time(),
+                'type'       => 'eft_proof_submitted',
+                'order_id'   => $order_id,
+                'title'      => 'EFT Payment Reference Submitted',
+                'message'    => sprintf('%s submitted EFT ref %s (N$ %s) for %s.', $customer_name, $payment_ref, $amount_fmt, $booking_ref),
+                'url'        => $admin_url,
+                'created_at' => current_time('mysql'),
+                'read'       => false,
+            ]);
+
+            $admin_email = 'admin@eventpass.com.na';
+            $subject     = "EFT Payment Proof Submitted – {$booking_ref} ({$payment_ref})";
+
+            $c_name = esc_html($customer_name . ($customer_email ? " ({$customer_email})" : ''));
+            $b_ref  = esc_html($booking_ref);
+            $e_name = esc_html($event_name);
+            $p_ref  = esc_html($payment_ref);
+            $a_fmt  = esc_html($amount_fmt);
+            $n_html = $payment_note !== '' ? '<p style="margin:4px 0;"><strong>Customer Note:</strong> ' . esc_html($payment_note) . '</p>' : '';
+            $a_url  = esc_url($admin_url);
+
+            $body = <<<HTML
+<p>Hello Administrator,</p>
+<p>A customer has submitted an <strong>Instant EFT payment reference</strong> for manual verification:</p>
+<div style="background:#F8FAFC; border:1px solid #CBD5E1; border-radius:8px; padding:16px; margin:16px 0;">
+    <p style="margin:4px 0;"><strong>Customer Name:</strong> {$c_name}</p>
+    <p style="margin:4px 0;"><strong>Booking Reference:</strong> {$b_ref}</p>
+    <p style="margin:4px 0;"><strong>Event Name:</strong> {$e_name}</p>
+    <p style="margin:4px 0;"><strong>Payment Reference:</strong> <span style="font-family:monospace; font-weight:800; color:#0284C7;">{$p_ref}</span></p>
+    <p style="margin:4px 0;"><strong>Amount:</strong> N$ {$a_fmt}</p>
+    {$n_html}
+</div>
+<p style="font-size:13px; color:#475569;">Please verify the funds in the bank account before confirming the payment to issue QR tickets.</p>
+<p style="text-align:center; margin:24px 0;">
+    <a href="{$a_url}" style="background-color:#0B1B3D; color:#ffffff; padding:12px 24px; border-radius:6px; text-decoration:none; font-weight:700; display:inline-block;">
+        Verify Payment in Admin Hub
+    </a>
+</p>
+HTML;
+
+            return (bool) self::send_email($admin_email, $subject, $body, 'admin_eft_proof_submitted');
+        } catch (\Throwable $e) {
+            error_log('EventPass EFT Admin Notification Error: ' . $e->getMessage());
+            return false;
+        }
+    }
+
+    /**
      * Notify platform administrator (email + in-system notification) when an organiser submits a new event for approval.
      */
     public static function notify_admin_event_submitted($event_id) {

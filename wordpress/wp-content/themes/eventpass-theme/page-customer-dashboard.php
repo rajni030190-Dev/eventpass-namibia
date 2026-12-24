@@ -68,6 +68,13 @@ if ( $_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_submit_eft_proof'
                 update_post_meta($target_oid, '_ep_eft_customer_note', $eft_note);
                 update_post_meta($target_oid, '_ep_eft_submitted_at', current_time('mysql'));
                 update_post_meta($target_oid, '_ep_eft_status', EftStatus::PROOF_SUBMITTED);
+                if (class_exists('EventPass_Notification_Engine')) {
+                    try {
+                        EventPass_Notification_Engine::notify_admin_eft_proof_submitted($target_oid);
+                    } catch (\Throwable $e) {
+                        // Email failure must never interrupt EFT reference submission
+                    }
+                }
                 $ord_num_disp = get_post_meta($target_oid, '_ep_order_number', true) ?: ('EP-' . $target_oid);
                 $eft_msg = "EFT reference \"{$clean_eft_ref}\" submitted for booking {$ord_num_disp}. Admin will verify and issue your QR passes shortly.";
             }
