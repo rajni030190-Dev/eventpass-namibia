@@ -136,9 +136,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_checkout_action'])
         $customer_name  = sanitize_text_field(trim($_POST['customer_name'] ?? ''));
         $customer_email = sanitize_email(trim($_POST['customer_email'] ?? ''));
         $customer_phone = sanitize_text_field(trim($_POST['customer_phone'] ?? ''));
-        $payment_method   = sanitize_key($_POST['payment_method'] ?? 'finatic');
-        $raw_tickets      = $_POST['tickets'] ?? [];
-        $raw_ticket_dates = is_array($_POST['ticket_dates'] ?? null) ? $_POST['ticket_dates'] : [];
+        $payment_method     = sanitize_key($_POST['payment_method'] ?? 'finatic');
+        $raw_tickets        = $_POST['tickets'] ?? [];
+        $raw_ticket_dates   = is_array($_POST['ticket_dates'] ?? null) ? $_POST['ticket_dates'] : [];
+        $raw_start_dates    = is_array($_POST['ticket_start_dates'] ?? null) ? $_POST['ticket_start_dates'] : $raw_ticket_dates;
+        $raw_end_dates      = is_array($_POST['ticket_end_dates'] ?? null) ? $_POST['ticket_end_dates'] : $raw_start_dates;
 
         // Phone validation
         $cust_phone_digits = preg_replace('/[^0-9]/', '', $customer_phone);
@@ -205,10 +207,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_checkout_action'])
 
             // Create Order and reserve inventory
             $order_id = eventpass_create_order([
-                'event_id'       => $event_id,
-                'items'          => $items,
-                'ticket_dates'   => $raw_ticket_dates,
-                'customer_name'  => $customer_name,
+                'event_id'           => $event_id,
+                'items'              => $items,
+                'ticket_dates'       => $raw_ticket_dates,
+                'ticket_start_dates' => $raw_start_dates,
+                'ticket_end_dates'   => $raw_end_dates,
+                'customer_name'      => $customer_name,
                 'customer_email' => $customer_email,
                 'customer_phone' => $customer_phone,
                 'user_id'        => $booking_user_id,
@@ -246,26 +250,42 @@ if ($event && $event->post_type === 'ep_event') {
 
     $req_tickets      = $_REQUEST['tickets'] ?? [];
     $req_ticket_dates = is_array($_REQUEST['ticket_dates'] ?? null) ? $_REQUEST['ticket_dates'] : [];
+    $req_start_dates  = is_array($_REQUEST['ticket_start_dates'] ?? null) ? $_REQUEST['ticket_start_dates'] : $req_ticket_dates;
+    $req_end_dates    = is_array($_REQUEST['ticket_end_dates'] ?? null) ? $_REQUEST['ticket_end_dates'] : $req_start_dates;
     $ev_range         = function_exists('eventpass_get_event_date_range') ? eventpass_get_event_date_range($event_id) : ['start_date' => '', 'is_multi_day' => false];
     if (is_array($req_tickets)) {
         foreach ($req_tickets as $t_key => $qty) {
             $q = intval($qty);
             if ($q > 0 && isset($tiers_by_id[$t_key])) {
                 $t_info = $tiers_by_id[$t_key];
-                $price = floatval($t_info['price'] ?? 0);
-                $line = $price * $q;
+                $base_price = floatval($t_info['price'] ?? 0);
                 $t_pass_type = class_exists('TicketPassType') ? TicketPassType::normalize($t_info['pass_type'] ?? '') : 'single_day';
-                $sel_date = ($t_pass_type === 'single_day')
-                    ? sanitize_text_field($req_ticket_dates[$t_key] ?? ($ev_range['start_date'] ?? ''))
+                $sel_start = ($t_pass_type === 'single_day')
+                    ? sanitize_text_field($req_start_dates[$t_key] ?? ($ev_range['start_date'] ?? ''))
+                    : '';
+                $sel_end = ($t_pass_type === 'single_day')
+                    ? sanitize_text_field($req_end_dates[$t_key] ?? $sel_start)
+                    : '';
+                if ($sel_end === '' || $sel_end < $sel_start) {
+                    $sel_end = $sel_start;
+                }
+                $days_cnt = ($t_pass_type === 'single_day' && !empty($ev_range['is_multi_day']) && function_exists('eventpass_count_days_in_range'))
+                    ? eventpass_count_days_in_range($sel_start, $sel_end)
+                    : 1;
+                $eff_price = round($base_price * $days_cnt, 2);
+                $line = $eff_price * $q;
+                $range_suffix = ($t_pass_type === 'single_day' && !empty($ev_range['is_multi_day']) && $sel_start !== '')
+                    ? ($sel_end > $sel_start ? " ({$sel_start} to {$sel_end}, {$days_cnt} days)" : " ({$sel_start})")
                     : '';
                 $cart_items[] = [
-                    'id'            => $t_key,
-                    'name'          => $t_info['name'] ?? 'Tier Pass',
-                    'price'         => $price,
-                    'quantity'      => $q,
-                    'total'         => $line,
-                    'pass_type'     => $t_pass_type,
-                    'selected_date' => $sel_date,
+                    'id'                => $t_key,
+                    'name'              => ($t_info['name'] ?? 'Tier Pass') . $range_suffix,
+                    'price'             => $eff_price,
+                    'quantity'          => $q,
+                    'total'             => $line,
+                    'pass_type'         => $t_pass_type,
+                    'selected_date'     => $sel_start,
+                    'selected_end_date' => $sel_end,
                 ];
                 $subtotal_amount += $line;
             }
@@ -1215,7 +1235,8 @@ if ($event && $event->post_type === 'ep_event') {
                                     <?php foreach ($cart_items as $c_item) : ?>
                                         <input type="hidden" name="tickets[<?php echo esc_attr($c_item['id']); ?>]" value="<?php echo esc_attr($c_item['quantity']); ?>">
                                         <?php if (!empty($c_item['selected_date'])) : ?>
-                                            <input type="hidden" name="ticket_dates[<?php echo esc_attr($c_item['id']); ?>]" value="<?php echo esc_attr($c_item['selected_date']); ?>">
+                                            <input type="hidden" name="ticket_start_dates[<?php echo esc_attr($c_item['id']); ?>]" value="<?php echo esc_attr($c_item['selected_date']); ?>">
+                                            <input type="hidden" name="ticket_end_dates[<?php echo esc_attr($c_item['id']); ?>]" value="<?php echo esc_attr($c_item['selected_end_date'] ?? $c_item['selected_date']); ?>">
                                         <?php endif; ?>
                                     <?php endforeach; ?>
                                     <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; margin-bottom: 0.75rem;">
@@ -1240,7 +1261,8 @@ if ($event && $event->post_type === 'ep_event') {
                                     <?php foreach ($cart_items as $c_item) : ?>
                                         <input type="hidden" name="tickets[<?php echo esc_attr($c_item['id']); ?>]" value="<?php echo esc_attr($c_item['quantity']); ?>">
                                         <?php if (!empty($c_item['selected_date'])) : ?>
-                                            <input type="hidden" name="ticket_dates[<?php echo esc_attr($c_item['id']); ?>]" value="<?php echo esc_attr($c_item['selected_date']); ?>">
+                                            <input type="hidden" name="ticket_start_dates[<?php echo esc_attr($c_item['id']); ?>]" value="<?php echo esc_attr($c_item['selected_date']); ?>">
+                                            <input type="hidden" name="ticket_end_dates[<?php echo esc_attr($c_item['id']); ?>]" value="<?php echo esc_attr($c_item['selected_end_date'] ?? $c_item['selected_date']); ?>">
                                         <?php endif; ?>
                                     <?php endforeach; ?>
                                     <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; margin-bottom: 0.85rem;">
@@ -1265,7 +1287,8 @@ if ($event && $event->post_type === 'ep_event') {
                     <?php foreach ($cart_items as $c_item) : ?>
                         <input type="hidden" name="tickets[<?php echo esc_attr($c_item['id']); ?>]" value="<?php echo esc_attr($c_item['quantity']); ?>">
                         <?php if (!empty($c_item['selected_date'])) : ?>
-                            <input type="hidden" name="ticket_dates[<?php echo esc_attr($c_item['id']); ?>]" value="<?php echo esc_attr($c_item['selected_date']); ?>">
+                            <input type="hidden" name="ticket_start_dates[<?php echo esc_attr($c_item['id']); ?>]" value="<?php echo esc_attr($c_item['selected_date']); ?>">
+                            <input type="hidden" name="ticket_end_dates[<?php echo esc_attr($c_item['id']); ?>]" value="<?php echo esc_attr($c_item['selected_end_date'] ?? $c_item['selected_date']); ?>">
                         <?php endif; ?>
                     <?php endforeach; ?>
 

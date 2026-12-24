@@ -350,9 +350,15 @@ get_header();
                     $ev_range   = function_exists('eventpass_get_event_date_range') ? eventpass_get_event_date_range($ev_id) : ['start_date' => get_post_meta($ev_id, '_ep_event_date', true), 'end_date' => get_post_meta($ev_id, '_ep_event_date', true), 'is_multi_day' => false, 'display' => (get_post_meta($ev_id, '_ep_event_date', true) ?: 'Upcoming 2026')];
                     $pass_type  = get_post_meta( $t_id, '_ep_ticket_pass_type', true ) ?: 'single_day';
                     $valid_date = get_post_meta( $t_id, '_ep_ticket_valid_date', true ) ?: $ev_range['start_date'];
-                    $event_date = ($pass_type === 'all_days')
-                        ? ('All Days: ' . ($ev_range['display'] ?: 'Upcoming 2026'))
-                        : ($valid_date ?: ($ev_range['display'] ?: 'Upcoming 2026'));
+                    $valid_end  = get_post_meta( $t_id, '_ep_ticket_valid_end_date', true ) ?: $valid_date;
+                    $valid_days = intval(get_post_meta( $t_id, '_ep_ticket_valid_days', true ) ?: 1);
+                    if ($pass_type === 'all_days') {
+                        $event_date = 'All Days: ' . ($ev_range['display'] ?: 'Upcoming 2026');
+                    } elseif ($valid_date && $valid_end > $valid_date) {
+                        $event_date = sprintf('%s – %s (%d Days)', $valid_date, $valid_end, $valid_days);
+                    } else {
+                        $event_date = $valid_date ?: ($ev_range['display'] ?: 'Upcoming 2026');
+                    }
                     $pass_label = class_exists('TicketPassType') ? TicketPassType::label($pass_type) : 'Single-Day Ticket';
                     $event_time = get_post_meta( $ev_id, '_ep_event_time', true ) ?: '18:00 - 02:00 CAT';
                     $status     = get_post_meta( $t_id, '_ep_ticket_status', true ) ?: TicketStatus::VALID;

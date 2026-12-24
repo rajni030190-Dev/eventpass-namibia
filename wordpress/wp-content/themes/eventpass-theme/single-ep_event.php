@@ -522,9 +522,11 @@ if ($event_post && $event_post->post_type === 'ep_event') {
                                     <div>
                                         <div style="display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap;">
                                             <strong style="font-size: 0.95rem; color: var(--ep-navy);"><?php echo esc_html($tier_name); ?></strong>
-                                            <span style="font-size: 0.7rem; font-weight: 800; padding: 2px 7px; border-radius: 999px; <?php echo $tier_pass_type === 'all_days' ? 'background: rgba(0,180,216,0.14); color: var(--ep-teal-dark);' : 'background: #E2E8F0; color: #334155;'; ?>">
-                                                <?php echo esc_html($tier_pass_label); ?>
-                                            </span>
+                                            <?php if ($tier_pass_type === 'all_days') : ?>
+                                                <span style="font-size: 0.7rem; font-weight: 800; padding: 2px 7px; border-radius: 999px; background: rgba(0,180,216,0.14); color: var(--ep-teal-dark);">
+                                                    <?php echo esc_html($tier_pass_label); ?>
+                                                </span>
+                                            <?php endif; ?>
                                         </div>
                                         <span style="font-size: 0.8rem; color: var(--ep-slate-600); display: block; margin-top: 2px;"><?php echo esc_html($tier_desc); ?></span>
                                     </div>
@@ -542,13 +544,29 @@ if ($event_post && $event_post->post_type === 'ep_event') {
 
                                 <?php if (!empty($event_date_range['is_multi_day']) && !$is_tier_disabled) : ?>
                                     <?php if ($tier_pass_type === 'single_day') : ?>
-                                        <div style="margin-top: 0.65rem;">
-                                            <label style="display: block; font-size: 0.76rem; font-weight: 700; color: var(--ep-navy); margin-bottom: 0.25rem;">Select Event Date *</label>
-                                            <select name="ticket_dates[<?php echo esc_attr($tier_id); ?>]" style="width: 100%; padding: 0.45rem 0.65rem; border: 1px solid var(--ep-slate-200); border-radius: 6px; font-size: 0.82rem; background: #fff;">
-                                                <?php foreach ($event_date_range['days'] as $day_opt) : ?>
-                                                    <option value="<?php echo esc_attr($day_opt); ?>"><?php echo esc_html(date('D, d M Y', strtotime($day_opt)) . " ({$day_opt})"); ?></option>
-                                                <?php endforeach; ?>
-                                            </select>
+                                        <div style="margin-top: 0.65rem; background: #ffffff; border: 1px solid var(--ep-slate-200); border-radius: 8px; padding: 0.65rem;">
+                                            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.35rem;">
+                                                <span style="font-size: 0.75rem; font-weight: 700; color: var(--ep-navy);">Select Attendance Dates *</span>
+                                                <span id="ep_days_badge_<?php echo esc_attr($tier_id); ?>" style="font-size: 0.7rem; font-weight: 800; color: var(--ep-teal-dark); background: rgba(0,180,216,0.12); padding: 2px 7px; border-radius: 999px;">1 day selected</span>
+                                            </div>
+                                            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem;">
+                                                <div>
+                                                    <label style="display: block; font-size: 0.7rem; font-weight: 600; color: #64748B; margin-bottom: 2px;">Start Date</label>
+                                                    <select id="start_date_<?php echo esc_attr($tier_id); ?>" name="ticket_start_dates[<?php echo esc_attr($tier_id); ?>]" onchange="epSyncTierDateRange('<?php echo esc_js($tier_id); ?>')" style="width: 100%; padding: 0.4rem 0.5rem; border: 1px solid var(--ep-slate-200); border-radius: 6px; font-size: 0.8rem; background: #fff;">
+                                                        <?php foreach ($event_date_range['days'] as $day_opt) : ?>
+                                                            <option value="<?php echo esc_attr($day_opt); ?>"><?php echo esc_html(date('D, d M Y', strtotime($day_opt))); ?></option>
+                                                        <?php endforeach; ?>
+                                                    </select>
+                                                </div>
+                                                <div>
+                                                    <label style="display: block; font-size: 0.7rem; font-weight: 600; color: #64748B; margin-bottom: 2px;">End Date</label>
+                                                    <select id="end_date_<?php echo esc_attr($tier_id); ?>" name="ticket_end_dates[<?php echo esc_attr($tier_id); ?>]" onchange="epSyncTierDateRange('<?php echo esc_js($tier_id); ?>')" style="width: 100%; padding: 0.4rem 0.5rem; border: 1px solid var(--ep-slate-200); border-radius: 6px; font-size: 0.8rem; background: #fff;">
+                                                        <?php foreach ($event_date_range['days'] as $day_opt) : ?>
+                                                            <option value="<?php echo esc_attr($day_opt); ?>"><?php echo esc_html(date('D, d M Y', strtotime($day_opt))); ?></option>
+                                                        <?php endforeach; ?>
+                                                    </select>
+                                                </div>
+                                            </div>
                                         </div>
                                     <?php else : ?>
                                         <div style="margin-top: 0.55rem; font-size: 0.76rem; color: var(--ep-teal-dark); font-weight: 700;">
@@ -659,10 +677,38 @@ if ($event_post && $event_post->post_type === 'ep_event') {
     <script>
     const tierQuantities = {};
     const tierPrices = {};
+    const tierDays = {};
+
+    function epSyncTierDateRange(tierId) {
+        const sEl = document.getElementById('start_date_' + tierId);
+        const eEl = document.getElementById('end_date_' + tierId);
+        if (!sEl || !eEl) return;
+
+        const sVal = sEl.value;
+        Array.from(eEl.options).forEach(opt => {
+            opt.disabled = (opt.value < sVal);
+        });
+        if (eEl.value < sVal) {
+            eEl.value = sVal;
+        }
+        const sDt = new Date(sVal + 'T00:00:00');
+        const eDt = new Date(eEl.value + 'T00:00:00');
+        const days = Math.max(1, Math.round((eDt - sDt) / 86400000) + 1);
+        tierDays[tierId] = days;
+
+        const badge = document.getElementById('ep_days_badge_' + tierId);
+        if (badge) {
+            badge.textContent = days + (days === 1 ? ' day selected' : ' days selected');
+        }
+        calculateGrandTotal();
+    }
 
     function updateQty(tierId, delta, price) {
         if (!tierQuantities[tierId]) tierQuantities[tierId] = 0;
         tierPrices[tierId] = price;
+        if (!tierDays[tierId]) {
+            epSyncTierDateRange(tierId);
+        }
 
         const input = document.getElementById('qty_' + tierId);
         if (!input) return;
@@ -683,7 +729,7 @@ if ($event_post && $event_post->post_type === 'ep_event') {
         let totalTickets = 0;
 
         for (const [id, qty] of Object.entries(tierQuantities)) {
-            subtotal += qty * (tierPrices[id] || 0);
+            subtotal += qty * (tierPrices[id] || 0) * (tierDays[id] || 1);
             totalTickets += qty;
         }
 

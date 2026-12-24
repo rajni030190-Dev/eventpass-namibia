@@ -513,3 +513,20 @@ function eventpass_get_event_date_range($event_id) {
         'display'      => $display,
     ];
 }
+
+/**
+ * Count inclusive calendar days between two YYYY-MM-DD dates (minimum 1).
+ */
+function eventpass_count_days_in_range($start_date, $end_date = '') {
+    $start_date = trim((string) $start_date);
+    $end_date   = trim((string) $end_date) ?: $start_date;
+    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $start_date) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $end_date)) {
+        return 1;
+    }
+    $s_ts = strtotime($start_date);
+    $e_ts = strtotime($end_date);
+    if ($s_ts === false || $e_ts === false || $e_ts < $s_ts) {
+        return 1;
+    }
+    return max(1, intval(round(($e_ts - $s_ts) / 86400)) + 1);
+}

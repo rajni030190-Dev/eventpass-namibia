@@ -211,8 +211,10 @@ function eventpass_rest_handle_event_attendees(WP_REST_Request $request) {
         $scanned_at    = get_post_meta($t->ID, '_ep_ticket_scanned_at', true) ?: get_post_meta($t->ID, '_ep_scanned_at', true);
         $scanned_by    = intval(get_post_meta($t->ID, '_ep_ticket_scanned_by', true));
         $order_id      = get_post_meta($t->ID, '_ep_ticket_order_id', true) ?: get_post_meta($t->ID, '_ep_order_id', true);
-        $pass_type     = get_post_meta($t->ID, '_ep_ticket_pass_type', true) ?: 'single_day';
-        $valid_date    = get_post_meta($t->ID, '_ep_ticket_valid_date', true) ?: '';
+        $pass_type      = get_post_meta($t->ID, '_ep_ticket_pass_type', true) ?: 'single_day';
+        $valid_date     = get_post_meta($t->ID, '_ep_ticket_valid_date', true) ?: '';
+        $valid_end_date = get_post_meta($t->ID, '_ep_ticket_valid_end_date', true) ?: $valid_date;
+        $valid_days     = intval(get_post_meta($t->ID, '_ep_ticket_valid_days', true) ?: 1);
         $checkin_dates = get_post_meta($t->ID, '_ep_ticket_checkin_dates', true);
         if (!is_array($checkin_dates)) {
             $checkin_dates = [];
@@ -228,6 +230,8 @@ function eventpass_rest_handle_event_attendees(WP_REST_Request $request) {
             'pass_type'       => $pass_type,
             'pass_type_label' => class_exists('TicketPassType') ? TicketPassType::label($pass_type) : 'Single-Day Ticket',
             'valid_date'      => $valid_date,
+            'valid_end_date'  => $valid_end_date,
+            'valid_days'      => $valid_days,
             'checkin_dates'   => $checkin_dates,
             'status'          => $status,
             'status_label'    => TicketStatus::label($status),
@@ -343,7 +347,7 @@ function eventpass_validate_ticket_scan($code, $event_id = 0, $scan_date = '') {
         $meta_rows = $wpdb->get_results($wpdb->prepare(
             "SELECT meta_id, meta_key, meta_value FROM {$wpdb->postmeta}
              WHERE post_id = %d
-               AND meta_key IN ('_ep_ticket_status', '_ep_status', '_ep_ticket_scanned_at', '_ep_scanned_at', '_ep_ticket_pass_type', '_ep_ticket_valid_date', '_ep_ticket_checkin_dates')
+               AND meta_key IN ('_ep_ticket_status', '_ep_status', '_ep_ticket_scanned_at', '_ep_scanned_at', '_ep_ticket_pass_type', '_ep_ticket_valid_date', '_ep_ticket_valid_end_date', '_ep_ticket_checkin_dates')
              FOR UPDATE",
             $ticket_id
         ), ARRAY_A);
@@ -372,8 +376,9 @@ function eventpass_validate_ticket_scan($code, $event_id = 0, $scan_date = '') {
             ];
         }
 
-        $pass_type     = class_exists('TicketPassType') ? TicketPassType::normalize($meta_map['_ep_ticket_pass_type'] ?? '') : 'single_day';
-        $valid_date    = trim((string) ($meta_map['_ep_ticket_valid_date'] ?? ''));
+        $pass_type      = class_exists('TicketPassType') ? TicketPassType::normalize($meta_map['_ep_ticket_pass_type'] ?? '') : 'single_day';
+        $valid_date     = trim((string) ($meta_map['_ep_ticket_valid_date'] ?? ''));
+        $valid_end_date = trim((string) ($meta_map['_ep_ticket_valid_end_date'] ?? '')) ?: $valid_date;
         $checkin_dates = isset($meta_map['_ep_ticket_checkin_dates']) ? maybe_unserialize($meta_map['_ep_ticket_checkin_dates']) : [];
         if (!is_array($checkin_dates)) {
             $checkin_dates = [];
@@ -456,21 +461,23 @@ function eventpass_validate_ticket_scan($code, $event_id = 0, $scan_date = '') {
             ];
         }
 
-        // Single-Day Ticket validation (enforces selected date on multi-day events; preserves legacy single-day behavior)
-        if (!empty($event_range['is_multi_day']) && $valid_date !== '' && $scan_date !== $valid_date) {
+        // Single-Day / Custom Date-Range Ticket validation (enforces selected date range on multi-day events; preserves legacy single-day behavior)
+        $is_custom_range = (!empty($event_range['is_multi_day']) && $valid_date !== '' && $valid_end_date > $valid_date);
+        if (!empty($event_range['is_multi_day']) && $valid_date !== '' && ($scan_date < $valid_date || $scan_date > $valid_end_date)) {
             $wpdb->query('ROLLBACK');
             $in_tx = false;
+            $range_label = ($valid_end_date > $valid_date) ? "{$valid_date} to {$valid_end_date}" : $valid_date;
             return [
                 'result'   => TicketStatus::WRONG_DATE,
                 'title'    => 'NOT VALID FOR TODAY',
                 'holder'   => $holder,
                 'tier'     => $tier,
-                'message'  => sprintf('This Single-Day Ticket is valid only on %s (scan date: %s).', $valid_date, $scan_date),
+                'message'  => sprintf('This ticket is valid only for %s (scan date: %s).', $range_label, $scan_date),
                 'severity' => 'danger'
             ];
         }
 
-        if (TicketStatus::isCheckedIn($status) || in_array($scan_date, $checkin_dates, true)) {
+        if ((!$is_custom_range && TicketStatus::isCheckedIn($status)) || in_array($scan_date, $checkin_dates, true)) {
             $scanned_at = $meta_map['_ep_ticket_scanned_at'] ?? ($meta_map['_ep_scanned_at'] ?? '');
             $wpdb->query('ROLLBACK');
             $in_tx = false;
@@ -489,9 +496,10 @@ function eventpass_validate_ticket_scan($code, $event_id = 0, $scan_date = '') {
             $time_str        = current_time('mysql');
             $scanner_id      = get_current_user_id();
             $checkin_dates[] = $scan_date;
+            $next_status     = $is_custom_range ? TicketStatus::VALID : TicketStatus::ALREADY_USED;
 
-            $upsert_meta('_ep_ticket_status', TicketStatus::ALREADY_USED);
-            $upsert_meta('_ep_status', TicketStatus::ALREADY_USED);
+            $upsert_meta('_ep_ticket_status', $next_status);
+            $upsert_meta('_ep_status', $next_status);
             $upsert_meta('_ep_ticket_checkin_dates', maybe_serialize($checkin_dates));
             $upsert_meta('_ep_ticket_scanned_at', $time_str);
             $upsert_meta('_ep_scanned_at', $time_str);
