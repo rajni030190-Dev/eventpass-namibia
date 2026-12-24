@@ -12,7 +12,8 @@ $category    = $args['category'] ?? (!empty($terms) && !is_wp_error($terms) ? $t
 $cat_slug    = !empty($terms) && !is_wp_error($terms) ? $terms[0]->slug : sanitize_title($category);
 
 $date_meta   = get_post_meta($event_id, '_ep_event_date', true);
-$date        = $args['date'] ?? ($date_meta ?: 'Upcoming 2026');
+$date_disp   = function_exists('eventpass_get_event_date_range') ? eventpass_get_event_date_range($event_id)['display'] : ($date_meta ?: 'Upcoming 2026');
+$date        = $args['date'] ?? ($date_disp ?: 'Upcoming 2026');
 $month       = $args['month'] ?? (get_post_meta($event_id, '_ep_event_month', true) ?: strtoupper(date('M', strtotime($date_meta ?: 'now'))));
 $day         = $args['day'] ?? (get_post_meta($event_id, '_ep_event_day', true) ?: date('d', strtotime($date_meta ?: 'now')));
 

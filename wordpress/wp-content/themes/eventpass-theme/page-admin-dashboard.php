@@ -341,6 +341,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_admin_nonce'])) {
             $ev_desc     = wp_kses_post(trim($_POST['nt_event_description'] ?? ''));
             $ev_cat      = sanitize_text_field(trim($_POST['nt_event_category'] ?? ''));
             $ev_date     = sanitize_text_field(trim($_POST['nt_event_date'] ?? ''));
+            $ev_end_date = sanitize_text_field(trim($_POST['nt_event_end_date'] ?? '')) ?: $ev_date;
             $ev_start    = sanitize_text_field(trim($_POST['nt_event_start_time'] ?? '09:00'));
             $ev_end      = sanitize_text_field(trim($_POST['nt_event_end_time'] ?? '17:00'));
             $ev_venue    = sanitize_text_field(trim($_POST['nt_event_venue'] ?? ''));
@@ -352,11 +353,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_admin_nonce'])) {
 
             $ev_time_formatted = trim($ev_start . ($ev_end ? ' - ' . $ev_end : '')) . ' CAT';
 
-            $existing_nt_date = $is_edit ? get_post_meta($target_id, '_ep_event_date', true) : '';
+            $existing_nt_date     = $is_edit ? get_post_meta($target_id, '_ep_event_date', true) : '';
+            $existing_nt_end_date = $is_edit ? (get_post_meta($target_id, '_ep_event_end_date', true) ?: $existing_nt_date) : '';
             if (empty($ev_title) || empty($ev_cat) || empty($ev_date) || empty($ev_venue) || empty($ev_town)) {
                 $action_msg  = 'Please fill in all mandatory event fields (Title, Category, Date, Venue, Town).';
                 $action_type = 'error';
-            } elseif ((!$is_edit || $ev_date !== $existing_nt_date) && function_exists('eventpass_validate_event_date') && is_wp_error($nt_date_chk = eventpass_validate_event_date($ev_date, false))) {
+            } elseif ((!$is_edit || $ev_date !== $existing_nt_date || $ev_end_date !== $existing_nt_end_date) && function_exists('eventpass_validate_event_date_range') && is_wp_error($nt_date_chk = eventpass_validate_event_date_range($ev_date, $ev_end_date, false))) {
                 $action_msg  = $nt_date_chk->get_error_message();
                 $action_type = 'error';
             } elseif ($is_edit && ($target_id <= 0 || get_post_type($target_id) !== 'ep_event')) {
@@ -407,6 +409,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_admin_nonce'])) {
                     wp_set_object_terms($saved_id, $ev_cat, 'ep_event_category');
                     update_post_meta($saved_id, '_ep_event_type', $ev_type);
                     update_post_meta($saved_id, '_ep_event_date', $ev_date);
+                    update_post_meta($saved_id, '_ep_event_end_date', $ev_end_date);
                     update_post_meta($saved_id, '_ep_event_start_time', $ev_start);
                     update_post_meta($saved_id, '_ep_event_end_time', $ev_end);
                     update_post_meta($saved_id, '_ep_event_time', $ev_time_formatted);
@@ -908,7 +911,7 @@ get_header();
                             </thead>
                             <tbody>
                                 <?php foreach ($pending_events as $pev) :
-                                    $ev_date   = get_post_meta($pev->ID, '_ep_event_date', true) ?: 'Upcoming';
+                                    $ev_date   = function_exists('eventpass_get_event_date_range') ? eventpass_get_event_date_range($pev->ID)['display'] : (get_post_meta($pev->ID, '_ep_event_date', true) ?: 'Upcoming');
                                     $ev_venue  = get_post_meta($pev->ID, '_ep_event_venue', true) ?: 'Independence Stadium';
                                     $ev_town   = get_post_meta($pev->ID, '_ep_event_town', true) ?: 'Windhoek';
                                     $ev_author = get_userdata($pev->post_author);
@@ -2097,8 +2100,12 @@ function toggleRefundType(type) {
 
                 <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1rem;">
                     <div>
-                        <label style="display: block; font-size: 0.82rem; font-weight: 700; color: var(--ep-navy); margin-bottom: 0.35rem;">Event Date *</label>
-                        <input type="date" name="nt_event_date" id="nt_event_date" min="<?php echo esc_attr(current_time('Y-m-d')); ?>" required style="width: 100%; padding: 0.7rem 0.9rem; border: 1px solid var(--ep-slate-200); border-radius: 8px; font-size: 0.92rem;">
+                        <label style="display: block; font-size: 0.82rem; font-weight: 700; color: var(--ep-navy); margin-bottom: 0.35rem;">Start Date *</label>
+                        <input type="date" name="nt_event_date" id="nt_event_date" min="<?php echo esc_attr(current_time('Y-m-d')); ?>" required onchange="const ed=document.getElementById('nt_event_end_date'); if(ed && (!ed.value || ed.value < this.value)) ed.value=this.value; if(ed) ed.min=this.value;" style="width: 100%; padding: 0.7rem 0.9rem; border: 1px solid var(--ep-slate-200); border-radius: 8px; font-size: 0.92rem;">
+                    </div>
+                    <div>
+                        <label style="display: block; font-size: 0.82rem; font-weight: 700; color: var(--ep-navy); margin-bottom: 0.35rem;">End Date (Multi-Day)</label>
+                        <input type="date" name="nt_event_end_date" id="nt_event_end_date" min="<?php echo esc_attr(current_time('Y-m-d')); ?>" style="width: 100%; padding: 0.7rem 0.9rem; border: 1px solid var(--ep-slate-200); border-radius: 8px; font-size: 0.92rem;">
                     </div>
                     <div>
                         <label style="display: block; font-size: 0.82rem; font-weight: 700; color: var(--ep-navy); margin-bottom: 0.35rem;">Start Time *</label>

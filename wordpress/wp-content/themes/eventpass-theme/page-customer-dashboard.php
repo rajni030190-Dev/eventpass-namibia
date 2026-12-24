@@ -347,7 +347,13 @@ get_header();
                     $token      = get_post_meta( $t_id, '_ep_ticket_token', true ) ?: ('EP-NAM-' . $t_id);
                     $holder     = get_post_meta( $t_id, '_ep_ticket_holder', true ) ?: $full_name;
                     $venue      = get_post_meta( $ev_id, '_ep_event_venue', true ) ?: 'Independence Stadium, Windhoek';
-                    $event_date = get_post_meta( $ev_id, '_ep_event_date', true ) ?: 'Upcoming 2026';
+                    $ev_range   = function_exists('eventpass_get_event_date_range') ? eventpass_get_event_date_range($ev_id) : ['start_date' => get_post_meta($ev_id, '_ep_event_date', true), 'end_date' => get_post_meta($ev_id, '_ep_event_date', true), 'is_multi_day' => false, 'display' => (get_post_meta($ev_id, '_ep_event_date', true) ?: 'Upcoming 2026')];
+                    $pass_type  = get_post_meta( $t_id, '_ep_ticket_pass_type', true ) ?: 'single_day';
+                    $valid_date = get_post_meta( $t_id, '_ep_ticket_valid_date', true ) ?: $ev_range['start_date'];
+                    $event_date = ($pass_type === 'all_days')
+                        ? ('All Days: ' . ($ev_range['display'] ?: 'Upcoming 2026'))
+                        : ($valid_date ?: ($ev_range['display'] ?: 'Upcoming 2026'));
+                    $pass_label = class_exists('TicketPassType') ? TicketPassType::label($pass_type) : 'Single-Day Ticket';
                     $event_time = get_post_meta( $ev_id, '_ep_event_time', true ) ?: '18:00 - 02:00 CAT';
                     $status     = get_post_meta( $t_id, '_ep_ticket_status', true ) ?: TicketStatus::VALID;
                     $qr_svg     = function_exists('eventpass_get_qr_svg') ? eventpass_get_qr_svg($token, 130) : '';

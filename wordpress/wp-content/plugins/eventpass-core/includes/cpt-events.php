@@ -451,3 +451,65 @@ function eventpass_validate_event_date($date_str, $allow_past = false) {
     }
     return true;
 }
+
+/**
+ * Validate start and optional end date range for single-day or multi-day events.
+ */
+function eventpass_validate_event_date_range($start_date, $end_date = '', $allow_past = false) {
+    $start_check = eventpass_validate_event_date($start_date, $allow_past);
+    if (is_wp_error($start_check)) {
+        return $start_check;
+    }
+    $start_str = trim((string) $start_date);
+    $end_str   = trim((string) $end_date);
+    if ($end_str === '') {
+        return true;
+    }
+    $end_check = eventpass_validate_event_date($end_str, $allow_past);
+    if (is_wp_error($end_check)) {
+        return $end_check;
+    }
+    if ($end_str < $start_str) {
+        return new WP_Error('invalid_date_range', 'Event end date cannot be earlier than the start date.');
+    }
+    return true;
+}
+
+/**
+ * Return structured event date range metadata (supports legacy single-day and multi-day events).
+ */
+function eventpass_get_event_date_range($event_id) {
+    $event_id   = intval($event_id);
+    $start_date = trim((string) get_post_meta($event_id, '_ep_event_date', true));
+    $end_date   = trim((string) get_post_meta($event_id, '_ep_event_end_date', true));
+
+    if ($end_date === '' || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $end_date) || ($start_date !== '' && $end_date < $start_date)) {
+        $end_date = $start_date;
+    }
+
+    $days = [];
+    if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $start_date) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $end_date)) {
+        $curr = strtotime($start_date);
+        $last = strtotime($end_date);
+        $guard = 0;
+        while ($curr !== false && $last !== false && $curr <= $last && $guard < 60) {
+            $days[] = date('Y-m-d', $curr);
+            $curr = strtotime('+1 day', $curr);
+            $guard++;
+        }
+    }
+
+    $is_multi_day = count($days) > 1;
+    $display = $start_date ?: 'Upcoming 2026';
+    if ($is_multi_day) {
+        $display = sprintf('%s – %s (%d Days)', $start_date, $end_date, count($days));
+    }
+
+    return [
+        'start_date'   => $start_date,
+        'end_date'     => $end_date,
+        'is_multi_day' => $is_multi_day,
+        'days'         => $days,
+        'display'      => $display,
+    ];
+}

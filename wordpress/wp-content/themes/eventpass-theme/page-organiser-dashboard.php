@@ -168,6 +168,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_create_event_nonce
         $town        = sanitize_text_field($_POST['event_town'] ?? 'windhoek');
         $venue       = sanitize_text_field($_POST['event_venue'] ?? '');
         $date        = sanitize_text_field($_POST['event_date'] ?? '');
+        $end_date    = sanitize_text_field($_POST['event_end_date'] ?? '') ?: $date;
         $desc        = wp_kses_post($_POST['event_description'] ?? '');
         $image       = esc_url_raw($_POST['event_image'] ?? '');
         $poster      = esc_url_raw($_POST['event_poster'] ?? '');
@@ -213,7 +214,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_create_event_nonce
         if (empty($event_title) || empty($category) || empty($venue) || empty($date)) {
             $flash_msg  = 'Please complete all required event fields (Title, Category, Venue, Date).';
             $flash_type = 'error';
-        } elseif (function_exists('eventpass_validate_event_date') && is_wp_error($date_chk = eventpass_validate_event_date($date, false))) {
+        } elseif (function_exists('eventpass_validate_event_date_range') && is_wp_error($date_chk = eventpass_validate_event_date_range($date, $end_date, false))) {
             $flash_msg  = $date_chk->get_error_message();
             $flash_type = 'error';
         } else {
@@ -235,6 +236,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_create_event_nonce
                         $t_id = sanitize_title($name) . '_' . ($idx + 1);
                     }
 
+                    $pass_type = class_exists('TicketPassType') ? TicketPassType::normalize($t_data['pass_type'] ?? '') : 'single_day';
                     $tiers[$t_id] = [
                         'id'                 => $t_id,
                         'name'               => $name,
@@ -242,6 +244,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_create_event_nonce
                         'total_quantity'     => $qty,
                         'available_quantity' => $qty,
                         'sold_quantity'      => 0,
+                        'pass_type'          => $pass_type,
                         'desc'               => $desc ?: 'Event entrance and pass.'
                     ];
                 }
@@ -371,6 +374,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_create_event_nonce
                     update_post_meta($new_event_id, '_ep_event_town', $town_to_assign);
                 }
                 update_post_meta($new_event_id, '_ep_event_date', $date);
+                update_post_meta($new_event_id, '_ep_event_end_date', $end_date);
                 update_post_meta($new_event_id, '_ep_event_time', $time);
                 update_post_meta($new_event_id, '_ep_event_image', $image);
                 update_post_meta($new_event_id, '_ep_event_poster', $poster);
@@ -420,6 +424,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_edit_event_nonce']
         $town        = sanitize_text_field($_POST['edit_event_town'] ?? 'windhoek');
         $venue       = sanitize_text_field($_POST['edit_event_venue'] ?? '');
         $date        = sanitize_text_field($_POST['edit_event_date'] ?? '');
+        $end_date    = sanitize_text_field($_POST['edit_event_end_date'] ?? '') ?: $date;
         $desc        = wp_kses_post($_POST['edit_event_description'] ?? '');
 
         // SOW 4.1: Poster & Gallery Updates for Edit
@@ -457,11 +462,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_edit_event_nonce']
             $time = 'Gates: 16:00 | Starts: 18:00 - 02:00 CAT';
         }
 
-        $existing_ev_date = get_post_meta($edit_event_id, '_ep_event_date', true);
+        $existing_ev_date     = get_post_meta($edit_event_id, '_ep_event_date', true);
+        $existing_ev_end_date = get_post_meta($edit_event_id, '_ep_event_end_date', true) ?: $existing_ev_date;
         if (empty($event_title) || empty($category) || empty($venue) || empty($date)) {
             $flash_msg  = 'Please complete all required fields (Title, Category, Venue, Date).';
             $flash_type = 'error';
-        } elseif ($date !== $existing_ev_date && function_exists('eventpass_validate_event_date') && is_wp_error($date_chk = eventpass_validate_event_date($date, false))) {
+        } elseif (($date !== $existing_ev_date || $end_date !== $existing_ev_end_date) && function_exists('eventpass_validate_event_date_range') && is_wp_error($date_chk = eventpass_validate_event_date_range($date, $end_date, false))) {
             $flash_msg  = $date_chk->get_error_message();
             $flash_type = 'error';
         } else {
@@ -537,6 +543,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_edit_event_nonce']
                 update_post_meta($edit_event_id, '_ep_event_town', $town_to_assign);
             }
             update_post_meta($edit_event_id, '_ep_event_date', $date);
+            update_post_meta($edit_event_id, '_ep_event_end_date', $end_date);
             update_post_meta($edit_event_id, '_ep_event_time', $time);
             update_post_meta($edit_event_id, '_ep_event_poster', $edit_poster);
             update_post_meta($edit_event_id, '_ep_event_gallery', $edit_gallery_urls);
@@ -572,6 +579,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_edit_event_nonce']
                         $qty = $sold;
                     }
 
+                    $pass_type = class_exists('TicketPassType')
+                        ? TicketPassType::normalize($t_data['pass_type'] ?? ($existing_tiers[$t_id]['pass_type'] ?? ''))
+                        : 'single_day';
                     $tiers[$t_id] = [
                         'id'                 => $t_id,
                         'name'               => $name ?: ($existing_tiers[$t_id]['name'] ?? 'Pass'),
@@ -579,6 +589,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ep_edit_event_nonce']
                         'total_quantity'     => $qty,
                         'available_quantity' => max(0, $qty - $sold),
                         'sold_quantity'      => $sold,
+                        'pass_type'          => $pass_type,
                         'desc'               => $desc ?: ($existing_tiers[$t_id]['desc'] ?? 'Event pass.')
                     ];
                 }
@@ -832,7 +843,10 @@ get_header();
                             $ev_id   = $ev->ID;
                             $terms   = get_the_terms($ev_id, 'ep_event_category');
                             $cat_name = (!empty($terms) && !is_wp_error($terms)) ? $terms[0]->name : 'General';
-                            $ev_date = get_post_meta($ev_id, '_ep_event_date', true) ?: 'Upcoming';
+                            $ev_date_range = function_exists('eventpass_get_event_date_range') ? eventpass_get_event_date_range($ev_id) : ['start_date' => get_post_meta($ev_id, '_ep_event_date', true), 'end_date' => get_post_meta($ev_id, '_ep_event_date', true), 'display' => (get_post_meta($ev_id, '_ep_event_date', true) ?: 'Upcoming')];
+                            $ev_date = $ev_date_range['start_date'] ?: 'Upcoming';
+                            $ev_end_date = $ev_date_range['end_date'] ?: $ev_date;
+                            $ev_date_display = $ev_date_range['display'];
                             $ev_town = get_post_meta($ev_id, '_ep_event_town', true) ?: 'Windhoek';
                             $ev_venue = get_post_meta($ev_id, '_ep_event_venue', true) ?: 'TBA';
                             $ev_status = $ev->post_status;
@@ -864,7 +878,7 @@ get_header();
                                     </span>
                                 </td>
                                 <td style="padding: 1rem 0.75rem; color: var(--ep-slate-600);">
-                                    <strong><?php echo esc_html($ev_date); ?></strong>
+                                    <strong><?php echo esc_html($ev_date_display); ?></strong>
                                     <span style="display: block; font-size: 0.8rem; color: var(--ep-teal-dark);"><?php echo esc_html(function_exists('eventpass_get_town_display_name') ? eventpass_get_town_display_name($ev_town, $ev_id) : ucfirst($ev_town)); ?></span>
                                 </td>
                                 <td style="padding: 1rem 0.75rem;">
@@ -920,6 +934,7 @@ get_header();
                                         'town'        => $ev_town,
                                         'venue'       => $ev_venue,
                                         'date'        => $ev_date,
+                                        'end_date'    => $ev_end_date,
                                         'time'        => $ev_time,
                                         'poster'      => $ev_poster,
                                         'gallery'     => $ev_gallery_str,
@@ -1223,10 +1238,14 @@ get_header();
                     </div>
                 </div>
 
-                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
+                <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 1rem;">
                     <div>
-                        <label style="display: block; font-size: 0.85rem; font-weight: 700; color: var(--ep-navy); margin-bottom: 0.4rem;">Event Date *</label>
-                        <input type="date" name="event_date" required min="<?php echo esc_attr(current_time('Y-m-d')); ?>" value="<?php echo esc_attr(current_time('Y-m-d')); ?>" style="width: 100%; padding: 0.8rem 1rem; border: 1px solid var(--ep-slate-200); border-radius: 10px; font-size: 0.95rem;">
+                        <label style="display: block; font-size: 0.85rem; font-weight: 700; color: var(--ep-navy); margin-bottom: 0.4rem;">Start Date *</label>
+                        <input type="date" name="event_date" id="create_event_date" required min="<?php echo esc_attr(current_time('Y-m-d')); ?>" value="<?php echo esc_attr(current_time('Y-m-d')); ?>" onchange="const ed=document.getElementById('create_event_end_date'); if(ed && (!ed.value || ed.value < this.value)) ed.value=this.value; if(ed) ed.min=this.value;" style="width: 100%; padding: 0.8rem 1rem; border: 1px solid var(--ep-slate-200); border-radius: 10px; font-size: 0.95rem;">
+                    </div>
+                    <div>
+                        <label style="display: block; font-size: 0.85rem; font-weight: 700; color: var(--ep-navy); margin-bottom: 0.4rem;">End Date (Multi-Day)</label>
+                        <input type="date" name="event_end_date" id="create_event_end_date" min="<?php echo esc_attr(current_time('Y-m-d')); ?>" value="<?php echo esc_attr(current_time('Y-m-d')); ?>" style="width: 100%; padding: 0.8rem 1rem; border: 1px solid var(--ep-slate-200); border-radius: 10px; font-size: 0.95rem;">
                     </div>
                     <div>
                         <label style="display: block; font-size: 0.85rem; font-weight: 700; color: var(--ep-navy); margin-bottom: 0.4rem;">Event Venue *</label>
@@ -1442,10 +1461,14 @@ get_header();
                     </div>
                 </div>
 
-                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
+                <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 1rem;">
                     <div>
-                        <label style="display: block; font-size: 0.85rem; font-weight: 700; color: var(--ep-navy); margin-bottom: 0.4rem;">Event Date *</label>
-                        <input type="date" name="edit_event_date" id="edit_event_date" min="<?php echo esc_attr(current_time('Y-m-d')); ?>" required style="width: 100%; padding: 0.8rem 1rem; border: 1px solid var(--ep-slate-200); border-radius: 10px; font-size: 0.95rem;">
+                        <label style="display: block; font-size: 0.85rem; font-weight: 700; color: var(--ep-navy); margin-bottom: 0.4rem;">Start Date *</label>
+                        <input type="date" name="edit_event_date" id="edit_event_date" min="<?php echo esc_attr(current_time('Y-m-d')); ?>" required onchange="const ed=document.getElementById('edit_event_end_date'); if(ed && (!ed.value || ed.value < this.value)) ed.value=this.value; if(ed) ed.min=this.value;" style="width: 100%; padding: 0.8rem 1rem; border: 1px solid var(--ep-slate-200); border-radius: 10px; font-size: 0.95rem;">
+                    </div>
+                    <div>
+                        <label style="display: block; font-size: 0.85rem; font-weight: 700; color: var(--ep-navy); margin-bottom: 0.4rem;">End Date (Multi-Day)</label>
+                        <input type="date" name="edit_event_end_date" id="edit_event_end_date" min="<?php echo esc_attr(current_time('Y-m-d')); ?>" style="width: 100%; padding: 0.8rem 1rem; border: 1px solid var(--ep-slate-200); border-radius: 10px; font-size: 0.95rem;">
                     </div>
                     <div>
                         <label style="display: block; font-size: 0.85rem; font-weight: 700; color: var(--ep-navy); margin-bottom: 0.4rem;">Event Venue *</label>
@@ -1792,6 +1815,8 @@ function openEditEventModal(data) {
     toggleOrgNewTownBox('edit', editTownSel ? editTownSel.value : '');
     document.getElementById('edit_event_venue').value = data.venue;
     document.getElementById('edit_event_date').value = data.date;
+    const editEndEl = document.getElementById('edit_event_end_date');
+    if (editEndEl) editEndEl.value = data.end_date || data.date;
 
     // Parse structured time for edit modal
     const timeStr = data.time || '';
@@ -1968,6 +1993,7 @@ function epBuildTierCardHtml(mode, index, tier) {
     const tQty = t.total_quantity || t.qty || 500;
     const tSold = parseInt(t.sold_quantity || 0, 10);
     const tDesc = t.desc || '';
+    const tPassType = (t.pass_type === 'all_days') ? 'all_days' : 'single_day';
     const minQty = tSold > 0 ? tSold : 1;
 
     let deleteHtml = '';
@@ -2005,7 +2031,7 @@ function epBuildTierCardHtml(mode, index, tier) {
             </div>
         </div>
 
-        <div style="display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 0.65rem;">
+        <div style="display: grid; grid-template-columns: 1.8fr 1fr 1fr 1.3fr; gap: 0.65rem;">
             <div>
                 <label style="display: block; font-size: 0.72rem; font-weight: 700; color: #475569; margin-bottom: 3px;">Category Name *</label>
                 <input type="text" name="tiers[${index}][name]" class="ep-tier-name" value="${orgEscape(tName)}" required placeholder="e.g. Student Tickets" style="width: 100%; padding: 0.55rem 0.75rem; border: 1px solid var(--ep-slate-200); border-radius: 6px; font-size: 0.85rem; font-weight: 600;">
@@ -2017,6 +2043,13 @@ function epBuildTierCardHtml(mode, index, tier) {
             <div>
                 <label style="display: block; font-size: 0.72rem; font-weight: 700; color: #475569; margin-bottom: 3px;">Capacity Cap *</label>
                 <input type="number" min="${minQty}" name="tiers[${index}][qty]" class="ep-tier-qty" value="${tQty}" required placeholder="100" style="width: 100%; padding: 0.55rem 0.75rem; border: 1px solid var(--ep-slate-200); border-radius: 6px; font-size: 0.85rem; font-weight: 600;">
+            </div>
+            <div>
+                <label style="display: block; font-size: 0.72rem; font-weight: 700; color: #475569; margin-bottom: 3px;">Ticket Access Type</label>
+                <select name="tiers[${index}][pass_type]" class="ep-tier-pass-type" style="width: 100%; padding: 0.55rem 0.6rem; border: 1px solid var(--ep-slate-200); border-radius: 6px; font-size: 0.82rem; font-weight: 600; background: #fff;">
+                    <option value="single_day" ${tPassType === 'single_day' ? 'selected' : ''}>Single-Day Ticket</option>
+                    <option value="all_days" ${tPassType === 'all_days' ? 'selected' : ''}>All-Days Ticket</option>
+                </select>
             </div>
         </div>
         <div style="margin-top: 0.5rem;">

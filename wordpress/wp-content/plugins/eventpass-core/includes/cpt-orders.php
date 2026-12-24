@@ -140,6 +140,7 @@ function eventpass_create_order($args) {
     $customer_phone = sanitize_text_field(trim($args['customer_phone'] ?? ''));
     $user_id        = intval($args['user_id'] ?? get_current_user_id());
     $payment_method = sanitize_key($args['payment_method'] ?? 'finatic');
+    $ticket_dates   = is_array($args['ticket_dates'] ?? null) ? $args['ticket_dates'] : [];
 
     if (!$event_id || !get_post($event_id)) {
         return new WP_Error('invalid_event', __('Invalid event ID provided for booking.', 'eventpass-core'));
@@ -209,16 +210,50 @@ function eventpass_create_order($args) {
             return $res;
         }
 
+        $pass_type = class_exists('TicketPassType')
+            ? TicketPassType::normalize($tier_info['pass_type'] ?? '')
+            : 'single_day';
+        $event_range = function_exists('eventpass_get_event_date_range')
+            ? eventpass_get_event_date_range($event_id)
+            : ['start_date' => get_post_meta($event_id, '_ep_event_date', true), 'end_date' => get_post_meta($event_id, '_ep_event_date', true), 'is_multi_day' => false, 'days' => []];
+
+        $selected_date = '';
+        if ($pass_type === 'single_day') {
+            if (!empty($event_range['is_multi_day'])) {
+                $req_date = sanitize_text_field(trim((string) ($ticket_dates[$req_tier_id] ?? '')));
+                if ($req_date === '' || !in_array($req_date, $event_range['days'], true)) {
+                    eventpass_release_tickets($event_id, $req_tier_id, $qty);
+                    foreach ($reserved_tracking as $r_id => $r_qty) {
+                        eventpass_release_tickets($event_id, $r_id, $r_qty);
+                    }
+                    return new WP_Error(
+                        'invalid_ticket_date',
+                        sprintf(
+                            __('Please select a valid event date (%s to %s) for "%s".', 'eventpass-core'),
+                            esc_html($event_range['start_date']),
+                            esc_html($event_range['end_date']),
+                            esc_html($tier_info['name'] ?? $req_tier_id)
+                        )
+                    );
+                }
+                $selected_date = $req_date;
+            } else {
+                $selected_date = $event_range['start_date'] ?: '';
+            }
+        }
+
         $reserved_tracking[$req_tier_id] = $qty;
         $line_total = $unit_price * $qty;
         $subtotal += $line_total;
 
         $processed_items[] = [
-            'tier_id'    => $req_tier_id,
-            'tier_name'  => $tier_info['name'] ?? 'General Admission',
-            'unit_price' => $unit_price,
-            'quantity'   => $qty,
-            'total'      => $line_total,
+            'tier_id'       => $req_tier_id,
+            'tier_name'     => $tier_info['name'] ?? 'General Admission',
+            'unit_price'    => $unit_price,
+            'quantity'      => $qty,
+            'total'         => $line_total,
+            'pass_type'     => $pass_type,
+            'selected_date' => $selected_date,
         ];
     }
 
@@ -335,10 +370,12 @@ function eventpass_complete_order($order_id, $payment_method = 'finatic', $gatew
     $issued_tickets = [];
     if (is_array($items)) {
         foreach ($items as $item) {
-            $tier_id   = $item['tier_id'] ?? 'general';
-            $tier_name = $item['tier_name'] ?? 'General Admission';
-            $unit_price = floatval($item['unit_price'] ?? 0);
-            $qty       = intval($item['quantity'] ?? 1);
+            $tier_id       = $item['tier_id'] ?? 'general';
+            $tier_name     = $item['tier_name'] ?? 'General Admission';
+            $unit_price    = floatval($item['unit_price'] ?? 0);
+            $qty           = intval($item['quantity'] ?? 1);
+            $pass_type     = class_exists('TicketPassType') ? TicketPassType::normalize($item['pass_type'] ?? '') : 'single_day';
+            $selected_date = sanitize_text_field($item['selected_date'] ?? '');
 
             for ($i = 0; $i < $qty; $i++) {
                 // Generate token
@@ -370,14 +407,19 @@ function eventpass_complete_order($order_id, $payment_method = 'finatic', $gatew
                     update_post_meta($ticket_post_id, '_ep_ticket_token', $token);
                     update_post_meta($ticket_post_id, '_ep_ticket_status', TicketStatus::VALID);
                     update_post_meta($ticket_post_id, '_ep_status', TicketStatus::VALID);
+                    update_post_meta($ticket_post_id, '_ep_ticket_pass_type', $pass_type);
+                    update_post_meta($ticket_post_id, '_ep_ticket_valid_date', $selected_date);
+                    update_post_meta($ticket_post_id, '_ep_ticket_checkin_dates', []);
                     update_post_meta($ticket_post_id, '_ep_ticket_issued_at', current_time('mysql'));
 
                     $issued_tickets[] = [
-                        'ticket_id' => $ticket_post_id,
-                        'token'     => $token,
-                        'tier'      => $tier_name,
-                        'price'     => $unit_price,
-                        'holder'    => $customer_name,
+                        'ticket_id'  => $ticket_post_id,
+                        'token'      => $token,
+                        'tier'       => $tier_name,
+                        'price'      => $unit_price,
+                        'holder'     => $customer_name,
+                        'pass_type'  => $pass_type,
+                        'valid_date' => $selected_date,
                     ];
                 }
             }

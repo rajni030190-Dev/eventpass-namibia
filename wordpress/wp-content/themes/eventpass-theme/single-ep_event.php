@@ -55,7 +55,10 @@ if ($event_post && $event_post->post_type === 'ep_event') {
     $category    = (!empty($terms) && !is_wp_error($terms)) ? $terms[0]->name : 'General Event';
     $cat_slug    = (!empty($terms) && !is_wp_error($terms)) ? $terms[0]->slug : 'general';
 
-    $date_meta   = get_post_meta($event_id, '_ep_event_date', true) ?: 'Upcoming 2026';
+    $event_date_range = function_exists('eventpass_get_event_date_range')
+        ? eventpass_get_event_date_range($event_id)
+        : ['start_date' => get_post_meta($event_id, '_ep_event_date', true), 'end_date' => get_post_meta($event_id, '_ep_event_date', true), 'is_multi_day' => false, 'days' => [], 'display' => (get_post_meta($event_id, '_ep_event_date', true) ?: 'Upcoming 2026')];
+    $date_meta   = $event_date_range['display'] ?: 'Upcoming 2026';
     $time_meta   = get_post_meta($event_id, '_ep_event_time', true) ?: 'Gates open 2 hours prior to show';
     $venue_meta  = get_post_meta($event_id, '_ep_event_venue', true) ?: 'Independence Stadium';
     $town_meta   = get_post_meta($event_id, '_ep_event_town', true) ?: 'Windhoek';
@@ -508,6 +511,8 @@ if ($event_post && $event_post->post_type === 'ep_event') {
                             $tier_price = floatval($tier['price'] ?? 0);
                             $available  = intval($tier['available_quantity'] ?? 0);
                             $tier_desc  = $tier['desc'] ?? '';
+                            $tier_pass_type = class_exists('TicketPassType') ? TicketPassType::normalize($tier['pass_type'] ?? '') : 'single_day';
+                            $tier_pass_label = class_exists('TicketPassType') ? TicketPassType::label($tier_pass_type) : 'Single-Day Ticket';
                             $is_sold_out = ($available <= 0);
                             $is_invalid_zero = ($tier_price <= 0 && empty($tier['is_free']) && !$allow_free_event);
                             $is_tier_disabled = ($is_sold_out || $is_invalid_zero);
@@ -515,8 +520,13 @@ if ($event_post && $event_post->post_type === 'ep_event') {
                             <div style="border: 1px solid var(--ep-slate-200); border-radius: var(--ep-radius-md); padding: 1rem; background: <?php echo $is_tier_disabled ? '#F8FAFC' : 'var(--ep-slate-50)'; ?>;">
                                 <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 0.4rem;">
                                     <div>
-                                        <strong style="font-size: 0.95rem; color: var(--ep-navy); display: block;"><?php echo esc_html($tier_name); ?></strong>
-                                        <span style="font-size: 0.8rem; color: var(--ep-slate-600);"><?php echo esc_html($tier_desc); ?></span>
+                                        <div style="display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap;">
+                                            <strong style="font-size: 0.95rem; color: var(--ep-navy);"><?php echo esc_html($tier_name); ?></strong>
+                                            <span style="font-size: 0.7rem; font-weight: 800; padding: 2px 7px; border-radius: 999px; <?php echo $tier_pass_type === 'all_days' ? 'background: rgba(0,180,216,0.14); color: var(--ep-teal-dark);' : 'background: #E2E8F0; color: #334155;'; ?>">
+                                                <?php echo esc_html($tier_pass_label); ?>
+                                            </span>
+                                        </div>
+                                        <span style="font-size: 0.8rem; color: var(--ep-slate-600); display: block; margin-top: 2px;"><?php echo esc_html($tier_desc); ?></span>
                                     </div>
                                     <div style="text-align: right;">
                                         <span style="font-weight: 800; color: var(--ep-teal-dark); font-size: 1.1rem;"><?php echo $is_invalid_zero ? 'Price Pending' : ('N$ ' . number_format($tier_price, 2)); ?></span>
@@ -529,6 +539,23 @@ if ($event_post && $event_post->post_type === 'ep_event') {
                                         <?php endif; ?>
                                     </div>
                                 </div>
+
+                                <?php if (!empty($event_date_range['is_multi_day']) && !$is_tier_disabled) : ?>
+                                    <?php if ($tier_pass_type === 'single_day') : ?>
+                                        <div style="margin-top: 0.65rem;">
+                                            <label style="display: block; font-size: 0.76rem; font-weight: 700; color: var(--ep-navy); margin-bottom: 0.25rem;">Select Event Date *</label>
+                                            <select name="ticket_dates[<?php echo esc_attr($tier_id); ?>]" style="width: 100%; padding: 0.45rem 0.65rem; border: 1px solid var(--ep-slate-200); border-radius: 6px; font-size: 0.82rem; background: #fff;">
+                                                <?php foreach ($event_date_range['days'] as $day_opt) : ?>
+                                                    <option value="<?php echo esc_attr($day_opt); ?>"><?php echo esc_html(date('D, d M Y', strtotime($day_opt)) . " ({$day_opt})"); ?></option>
+                                                <?php endforeach; ?>
+                                            </select>
+                                        </div>
+                                    <?php else : ?>
+                                        <div style="margin-top: 0.55rem; font-size: 0.76rem; color: var(--ep-teal-dark); font-weight: 700;">
+                                            ✓ Valid for all event days (<?php echo esc_html($event_date_range['start_date'] . ' – ' . $event_date_range['end_date']); ?>)
+                                        </div>
+                                    <?php endif; ?>
+                                <?php endif; ?>
 
                                 <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 0.75rem; padding-top: 0.5rem; border-top: 1px solid rgba(0,0,0,0.06);">
                                     <span style="font-size: 0.8rem; font-weight: 600; color: var(--ep-slate-600);">Quantity:</span>

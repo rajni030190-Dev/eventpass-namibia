@@ -21,6 +21,7 @@ final class TicketStatus {
     public const REFUNDED     = 'refunded';
     public const INVALID      = 'invalid';
     public const WRONG_EVENT  = 'wrong_event';
+    public const WRONG_DATE   = 'wrong_date';
     public const FORBIDDEN    = 'forbidden';
     public const EXPIRED      = 'expired';
 
@@ -39,6 +40,7 @@ final class TicketStatus {
             self::REFUNDED     => 'Refunded',
             self::INVALID      => 'Invalid Pass',
             self::WRONG_EVENT  => 'Wrong Event',
+            self::WRONG_DATE   => 'Not Valid Today',
             self::FORBIDDEN    => 'Access Denied',
             self::EXPIRED      => 'Expired',
         ];
@@ -62,6 +64,19 @@ final class TicketStatus {
 
     public static function isVoided(?string $status): bool {
         return in_array(strtolower(trim((string) $status)), [self::CANCELLED, self::REFUNDED], true);
+    }
+}
+
+final class TicketPassType {
+    public const SINGLE_DAY = 'single_day';
+    public const ALL_DAYS   = 'all_days';
+
+    public static function normalize(?string $type): string {
+        return strtolower(trim((string) $type)) === self::ALL_DAYS ? self::ALL_DAYS : self::SINGLE_DAY;
+    }
+
+    public static function label(?string $type): string {
+        return self::normalize($type) === self::ALL_DAYS ? 'All-Days Ticket' : 'Single-Day Ticket';
     }
 }
 

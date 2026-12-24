@@ -208,23 +208,33 @@ function eventpass_rest_handle_event_attendees(WP_REST_Request $request) {
         $phone      = get_post_meta($t->ID, '_ep_ticket_phone', true);
         $tier       = get_post_meta($t->ID, '_ep_ticket_tier', true) ?: get_post_meta($t->ID, '_ep_tier', true) ?: 'General';
         $status     = get_post_meta($t->ID, '_ep_ticket_status', true) ?: get_post_meta($t->ID, '_ep_status', true) ?: TicketStatus::VALID;
-        $scanned_at = get_post_meta($t->ID, '_ep_ticket_scanned_at', true) ?: get_post_meta($t->ID, '_ep_scanned_at', true);
-        $scanned_by = intval(get_post_meta($t->ID, '_ep_ticket_scanned_by', true));
-        $order_id   = get_post_meta($t->ID, '_ep_ticket_order_id', true) ?: get_post_meta($t->ID, '_ep_order_id', true);
+        $scanned_at    = get_post_meta($t->ID, '_ep_ticket_scanned_at', true) ?: get_post_meta($t->ID, '_ep_scanned_at', true);
+        $scanned_by    = intval(get_post_meta($t->ID, '_ep_ticket_scanned_by', true));
+        $order_id      = get_post_meta($t->ID, '_ep_ticket_order_id', true) ?: get_post_meta($t->ID, '_ep_order_id', true);
+        $pass_type     = get_post_meta($t->ID, '_ep_ticket_pass_type', true) ?: 'single_day';
+        $valid_date    = get_post_meta($t->ID, '_ep_ticket_valid_date', true) ?: '';
+        $checkin_dates = get_post_meta($t->ID, '_ep_ticket_checkin_dates', true);
+        if (!is_array($checkin_dates)) {
+            $checkin_dates = [];
+        }
 
         $attendees[] = [
-            'ticket_id'    => $t->ID,
-            'token'        => $token,
-            'holder'       => $holder,
-            'email'        => $email,
-            'phone'        => $phone,
-            'tier'         => $tier,
-            'status'       => $status,
-            'status_label' => TicketStatus::label($status),
-            'scanned_at'   => $scanned_at,
-            'scanned_by' => $scanned_by,
-            'order_id'   => $order_id,
-            'issued_at'  => get_the_date('Y-m-d H:i', $t->ID)
+            'ticket_id'       => $t->ID,
+            'token'           => $token,
+            'holder'          => $holder,
+            'email'           => $email,
+            'phone'           => $phone,
+            'tier'            => $tier,
+            'pass_type'       => $pass_type,
+            'pass_type_label' => class_exists('TicketPassType') ? TicketPassType::label($pass_type) : 'Single-Day Ticket',
+            'valid_date'      => $valid_date,
+            'checkin_dates'   => $checkin_dates,
+            'status'          => $status,
+            'status_label'    => TicketStatus::label($status),
+            'scanned_at'      => $scanned_at,
+            'scanned_by'      => $scanned_by,
+            'order_id'        => $order_id,
+            'issued_at'       => get_the_date('Y-m-d H:i', $t->ID)
         ];
     }
 
@@ -248,8 +258,13 @@ function eventpass_rest_handle_scan(WP_REST_Request $request) {
 /**
  * Core Ticket Verification Logic (Atomic / Race-Safe via InnoDB Transaction + GET_LOCK)
  */
-function eventpass_validate_ticket_scan($code, $event_id = 0) {
+function eventpass_validate_ticket_scan($code, $event_id = 0, $scan_date = '') {
     global $wpdb;
+
+    $scan_date = trim((string) $scan_date);
+    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $scan_date)) {
+        $scan_date = current_time('Y-m-d');
+    }
 
     if (!$code) {
         return [
@@ -324,11 +339,11 @@ function eventpass_validate_ticket_scan($code, $event_id = 0) {
         $wpdb->query('START TRANSACTION');
         $in_tx = true;
 
-        // Read authoritative status directly from InnoDB with FOR UPDATE lock (bypass WP object cache)
+        // Read authoritative status & multi-day metadata directly from InnoDB with FOR UPDATE lock (bypass WP object cache)
         $meta_rows = $wpdb->get_results($wpdb->prepare(
             "SELECT meta_id, meta_key, meta_value FROM {$wpdb->postmeta}
              WHERE post_id = %d
-               AND meta_key IN ('_ep_ticket_status', '_ep_status', '_ep_ticket_scanned_at', '_ep_scanned_at')
+               AND meta_key IN ('_ep_ticket_status', '_ep_status', '_ep_ticket_scanned_at', '_ep_scanned_at', '_ep_ticket_pass_type', '_ep_ticket_valid_date', '_ep_ticket_checkin_dates')
              FOR UPDATE",
             $ticket_id
         ), ARRAY_A);
@@ -344,7 +359,118 @@ function eventpass_validate_ticket_scan($code, $event_id = 0) {
             ? $meta_map['_ep_ticket_status']
             : (!empty($meta_map['_ep_status']) ? $meta_map['_ep_status'] : TicketStatus::VALID);
 
-        if (TicketStatus::isCheckedIn($status)) {
+        if (TicketStatus::isVoided($status)) {
+            $wpdb->query('ROLLBACK');
+            $in_tx = false;
+            return [
+                'result'   => TicketStatus::CANCELLED,
+                'title'    => 'TICKET CANCELLED / REFUNDED',
+                'holder'   => $holder,
+                'tier'     => $tier,
+                'message'  => sprintf('This pass for %s was voided or refunded. Not valid for admission.', $holder),
+                'severity' => 'danger'
+            ];
+        }
+
+        $pass_type     = class_exists('TicketPassType') ? TicketPassType::normalize($meta_map['_ep_ticket_pass_type'] ?? '') : 'single_day';
+        $valid_date    = trim((string) ($meta_map['_ep_ticket_valid_date'] ?? ''));
+        $checkin_dates = isset($meta_map['_ep_ticket_checkin_dates']) ? maybe_unserialize($meta_map['_ep_ticket_checkin_dates']) : [];
+        if (!is_array($checkin_dates)) {
+            $checkin_dates = [];
+        }
+        $event_range = function_exists('eventpass_get_event_date_range')
+            ? eventpass_get_event_date_range($ticket_event_id)
+            : ['start_date' => '', 'end_date' => '', 'is_multi_day' => false];
+
+        $upsert_meta = function ($key, $val) use ($wpdb, $ticket_id) {
+            $exists = $wpdb->get_var($wpdb->prepare(
+                "SELECT meta_id FROM {$wpdb->postmeta} WHERE post_id = %d AND meta_key = %s ORDER BY meta_id ASC LIMIT 1",
+                $ticket_id,
+                $key
+            ));
+            if ($exists) {
+                $wpdb->update($wpdb->postmeta, ['meta_value' => $val], ['meta_id' => $exists], ['%s'], ['%d']);
+            } else {
+                $wpdb->insert($wpdb->postmeta, ['post_id' => $ticket_id, 'meta_key' => $key, 'meta_value' => $val], ['%d', '%s', '%s']);
+            }
+        };
+
+        if ($pass_type === 'all_days') {
+            $s_date = $event_range['start_date'] ?? '';
+            $e_date = $event_range['end_date'] ?? '';
+            if ($s_date !== '' && $e_date !== '' && ($scan_date < $s_date || $scan_date > $e_date)) {
+                $wpdb->query('ROLLBACK');
+                $in_tx = false;
+                return [
+                    'result'   => TicketStatus::WRONG_DATE,
+                    'title'    => 'NOT VALID FOR TODAY',
+                    'holder'   => $holder,
+                    'tier'     => $tier,
+                    'message'  => sprintf('This All-Days Ticket is valid only from %s to %s (scan date: %s).', $s_date, $e_date, $scan_date),
+                    'severity' => 'danger'
+                ];
+            }
+
+            if (in_array($scan_date, $checkin_dates, true)) {
+                $scanned_at = $meta_map['_ep_ticket_scanned_at'] ?? ($meta_map['_ep_scanned_at'] ?? '');
+                $wpdb->query('ROLLBACK');
+                $in_tx = false;
+                return [
+                    'result'     => TicketStatus::ALREADY_USED,
+                    'title'      => strtoupper(TicketStatus::label(TicketStatus::ALREADY_USED)) . ' (DUPLICATE)',
+                    'holder'     => $holder,
+                    'tier'       => $tier,
+                    'message'    => sprintf('All-Days Ticket for %s (%s) was already checked in on %s. DENY RE-ENTRY.', $holder, $tier, $scan_date),
+                    'severity'   => 'warning',
+                    'scanned_at' => $scanned_at
+                ];
+            }
+
+            $time_str        = current_time('mysql');
+            $scanner_id      = get_current_user_id();
+            $checkin_dates[] = $scan_date;
+
+            $upsert_meta('_ep_ticket_checkin_dates', maybe_serialize($checkin_dates));
+            $upsert_meta('_ep_ticket_scanned_at', $time_str);
+            $upsert_meta('_ep_scanned_at', $time_str);
+            $upsert_meta('_ep_ticket_scanned_by', (string) $scanner_id);
+            $upsert_meta('_ep_ticket_status', TicketStatus::VALID);
+            $upsert_meta('_ep_status', TicketStatus::VALID);
+
+            $wpdb->query('COMMIT');
+            $in_tx = false;
+            wp_cache_delete($ticket_id, 'post_meta');
+
+            return [
+                'result'        => TicketStatus::VALID,
+                'title'         => 'ENTRY APPROVED (ALL-DAYS PASS)',
+                'holder'        => $holder,
+                'tier'          => $tier,
+                'pass_type'     => $pass_type,
+                'scan_date'     => $scan_date,
+                'checkin_dates' => $checkin_dates,
+                'message'       => sprintf('Welcome %s! All-Days pass validated for %s.', $holder, $scan_date),
+                'severity'      => 'success',
+                'approved_at'   => $time_str,
+                'scanned_by'    => $scanner_id,
+            ];
+        }
+
+        // Single-Day Ticket validation (enforces selected date on multi-day events; preserves legacy single-day behavior)
+        if (!empty($event_range['is_multi_day']) && $valid_date !== '' && $scan_date !== $valid_date) {
+            $wpdb->query('ROLLBACK');
+            $in_tx = false;
+            return [
+                'result'   => TicketStatus::WRONG_DATE,
+                'title'    => 'NOT VALID FOR TODAY',
+                'holder'   => $holder,
+                'tier'     => $tier,
+                'message'  => sprintf('This Single-Day Ticket is valid only on %s (scan date: %s).', $valid_date, $scan_date),
+                'severity' => 'danger'
+            ];
+        }
+
+        if (TicketStatus::isCheckedIn($status) || in_array($scan_date, $checkin_dates, true)) {
             $scanned_at = $meta_map['_ep_ticket_scanned_at'] ?? ($meta_map['_ep_scanned_at'] ?? '');
             $wpdb->query('ROLLBACK');
             $in_tx = false;
@@ -359,38 +485,14 @@ function eventpass_validate_ticket_scan($code, $event_id = 0) {
             ];
         }
 
-        if (TicketStatus::isVoided($status)) {
-            $wpdb->query('ROLLBACK');
-            $in_tx = false;
-            return [
-                'result'   => TicketStatus::CANCELLED,
-                'title'    => 'TICKET CANCELLED / REFUNDED',
-                'holder'   => $holder,
-                'tier'     => $tier,
-                'message'  => sprintf('This pass for %s was voided or refunded. Not valid for admission.', $holder),
-                'severity' => 'danger'
-            ];
-        }
-
         if ($status === TicketStatus::VALID) {
-            $time_str   = current_time('mysql');
-            $scanner_id = get_current_user_id();
-
-            $upsert_meta = function ($key, $val) use ($wpdb, $ticket_id) {
-                $exists = $wpdb->get_var($wpdb->prepare(
-                    "SELECT meta_id FROM {$wpdb->postmeta} WHERE post_id = %d AND meta_key = %s ORDER BY meta_id ASC LIMIT 1",
-                    $ticket_id,
-                    $key
-                ));
-                if ($exists) {
-                    $wpdb->update($wpdb->postmeta, ['meta_value' => $val], ['meta_id' => $exists], ['%s'], ['%d']);
-                } else {
-                    $wpdb->insert($wpdb->postmeta, ['post_id' => $ticket_id, 'meta_key' => $key, 'meta_value' => $val], ['%d', '%s', '%s']);
-                }
-            };
+            $time_str        = current_time('mysql');
+            $scanner_id      = get_current_user_id();
+            $checkin_dates[] = $scan_date;
 
             $upsert_meta('_ep_ticket_status', TicketStatus::ALREADY_USED);
             $upsert_meta('_ep_status', TicketStatus::ALREADY_USED);
+            $upsert_meta('_ep_ticket_checkin_dates', maybe_serialize($checkin_dates));
             $upsert_meta('_ep_ticket_scanned_at', $time_str);
             $upsert_meta('_ep_scanned_at', $time_str);
             $upsert_meta('_ep_ticket_scanned_by', (string) $scanner_id);
@@ -400,14 +502,17 @@ function eventpass_validate_ticket_scan($code, $event_id = 0) {
             wp_cache_delete($ticket_id, 'post_meta');
 
             return [
-                'result'      => TicketStatus::VALID,
-                'title'       => 'ENTRY APPROVED',
-                'holder'      => $holder,
-                'tier'        => $tier,
-                'message'     => sprintf('Welcome %s! Ticket validated successfully.', $holder),
-                'severity'    => 'success',
-                'approved_at' => $time_str,
-                'scanned_by'  => $scanner_id,
+                'result'        => TicketStatus::VALID,
+                'title'         => 'ENTRY APPROVED',
+                'holder'        => $holder,
+                'tier'          => $tier,
+                'pass_type'     => $pass_type,
+                'scan_date'     => $scan_date,
+                'checkin_dates' => $checkin_dates,
+                'message'       => sprintf('Welcome %s! Ticket validated successfully.', $holder),
+                'severity'      => 'success',
+                'approved_at'   => $time_str,
+                'scanned_by'    => $scanner_id,
             ];
         }
 
@@ -442,7 +547,9 @@ function eventpass_get_gate_attendance_stats($event_id = 0) {
 
     if ($event_id > 0) {
         $rows = $wpdb->get_results($wpdb->prepare(
-            "SELECT COALESCE(pm_st.meta_value, pm_st_legacy.meta_value, 'valid') AS ticket_status, COUNT(DISTINCT p.ID) AS cnt
+            "SELECT COALESCE(pm_st.meta_value, pm_st_legacy.meta_value, 'valid') AS ticket_status,
+                    CASE WHEN COALESCE(pm_sc.meta_value, '') <> '' THEN 1 ELSE 0 END AS has_scan,
+                    COUNT(DISTINCT p.ID) AS cnt
              FROM {$wpdb->posts} p
              INNER JOIN {$wpdb->postmeta} pm_ev
                 ON p.ID = pm_ev.post_id
@@ -452,20 +559,26 @@ function eventpass_get_gate_attendance_stats($event_id = 0) {
                 ON p.ID = pm_st.post_id AND pm_st.meta_key = '_ep_ticket_status'
              LEFT JOIN {$wpdb->postmeta} pm_st_legacy
                 ON p.ID = pm_st_legacy.post_id AND pm_st_legacy.meta_key = '_ep_status'
+             LEFT JOIN {$wpdb->postmeta} pm_sc
+                ON p.ID = pm_sc.post_id AND pm_sc.meta_key = '_ep_ticket_scanned_at'
              WHERE p.post_type = 'ep_ticket' AND p.post_status = 'publish'
-             GROUP BY ticket_status",
+             GROUP BY ticket_status, has_scan",
             $event_id
         ), ARRAY_A);
     } else {
         $rows = $wpdb->get_results(
-            "SELECT COALESCE(pm_st.meta_value, pm_st_legacy.meta_value, 'valid') AS ticket_status, COUNT(DISTINCT p.ID) AS cnt
+            "SELECT COALESCE(pm_st.meta_value, pm_st_legacy.meta_value, 'valid') AS ticket_status,
+                    CASE WHEN COALESCE(pm_sc.meta_value, '') <> '' THEN 1 ELSE 0 END AS has_scan,
+                    COUNT(DISTINCT p.ID) AS cnt
              FROM {$wpdb->posts} p
              LEFT JOIN {$wpdb->postmeta} pm_st
                 ON p.ID = pm_st.post_id AND pm_st.meta_key = '_ep_ticket_status'
              LEFT JOIN {$wpdb->postmeta} pm_st_legacy
                 ON p.ID = pm_st_legacy.post_id AND pm_st_legacy.meta_key = '_ep_status'
+             LEFT JOIN {$wpdb->postmeta} pm_sc
+                ON p.ID = pm_sc.post_id AND pm_sc.meta_key = '_ep_ticket_scanned_at'
              WHERE p.post_type = 'ep_ticket' AND p.post_status = 'publish'
-             GROUP BY ticket_status",
+             GROUP BY ticket_status, has_scan",
             ARRAY_A
         );
     }
@@ -477,9 +590,9 @@ function eventpass_get_gate_attendance_stats($event_id = 0) {
         $st  = $row['ticket_status'];
         if (!TicketStatus::isVoided($st)) {
             $total_sold += $cnt;
-        }
-        if (TicketStatus::isCheckedIn($st)) {
-            $checked_in += $cnt;
+            if (TicketStatus::isCheckedIn($st) || intval($row['has_scan'] ?? 0) === 1) {
+                $checked_in += $cnt;
+            }
         }
     }
 
